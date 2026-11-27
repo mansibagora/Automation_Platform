@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     force_mock_mode: bool = False
 
     portal_secret_key: str = "portal-dev-secret-key"
+    session_ttl_minutes: int = 480
     designated_approver: str = "approver_user"
     default_portal_user: str = "engineer_user"
     cors_origins: str = "http://localhost:5173,http://localhost:5174,http://localhost:3000"

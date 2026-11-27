@@ -22,18 +22,43 @@ def get_automation_by_id(auto_id: str) -> Optional[dict]:
 
 class UserOut(BaseModel):
     username: str
+    email: Optional[str] = None
     name: str
     role: str
+    must_change_password: bool = False
+    is_active: bool = True
 
 
 class LoginRequest(BaseModel):
-    username: str
+    email: Optional[str] = None
+    username: Optional[str] = None
     password: str
 
 
 class TokenResponse(BaseModel):
     access_token: str
+    token_type: str = "bearer"
     user: UserOut
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+
+class CreateUserRequest(BaseModel):
+    email: str
+    name: str
+    role: str = "requester"
+    temporary_password: str
+    must_change_password: bool = True
+
+
+class UpdateUserRequest(BaseModel):
+    name: Optional[str] = None
+    role: Optional[str] = None
+    is_active: Optional[bool] = None
+    temporary_password: Optional[str] = None
 
 
 class AutomationInputDef(BaseModel):

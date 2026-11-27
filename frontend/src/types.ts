@@ -83,6 +83,9 @@ export interface DashboardSummary {
 
 export interface User {
   username: string;
+  email?: string;
   name: string;
   role: 'engineer' | 'approver' | 'admin' | 'requester';
+  must_change_password?: boolean;
+  is_active?: boolean;
 }

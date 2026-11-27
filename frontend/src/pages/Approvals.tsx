@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { CheckSquare, Check, X, AlertCircle, ShieldAlert, KeyRound } from 'lucide-react';
-import type { AutomationRequest } from '../types';
-import api from '../api';
+import { CheckSquare, Check, X, AlertCircle, ShieldAlert } from 'lucide-react';
+import type { AutomationRequest, User } from '../types';
+import api, { getStoredUser } from '../api';
 import { StatusChip } from '../components/StatusChip';
 
 export const Approvals: React.FC = () => {
@@ -11,9 +11,7 @@ export const Approvals: React.FC = () => {
   const [reviewModal, setReviewModal] = useState<{ id: string; action: 'APPROVE' | 'REJECT' } | null>(null);
   const [comment, setComment] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [currentUser, setCurrentUser] = useState<string>(
-    localStorage.getItem('portal_user') || 'engineer_user'
-  );
+  const [currentUser, setCurrentUser] = useState<User | null>(() => getStoredUser());
 
   const fetchRequests = () => {
     setLoading(true);
@@ -32,19 +30,14 @@ export const Approvals: React.FC = () => {
 
   useEffect(() => {
     fetchRequests();
-    const handleRole = () => {
-      setCurrentUser(localStorage.getItem('portal_user') || 'engineer_user');
+    const handleAuth = () => {
+      setCurrentUser(getStoredUser());
     };
-    window.addEventListener('portal_user_changed', handleRole);
-    return () => window.removeEventListener('portal_user_changed', handleRole);
+    window.addEventListener('portal_auth_changed', handleAuth);
+    return () => window.removeEventListener('portal_auth_changed', handleAuth);
   }, []);
 
-  const handleSwitchToApprover = () => {
-    localStorage.setItem('portal_user', 'approver_user');
-    setCurrentUser('approver_user');
-    window.dispatchEvent(new Event('portal_user_changed'));
-    setError(null);
-  };
+  const canApprove = currentUser?.role === 'approver' || currentUser?.role === 'admin';
 
   const handleApprove = async (reqId: string) => {
     try {
@@ -111,22 +104,18 @@ export const Approvals: React.FC = () => {
       </div>
 
       {/* Role Notice Banner */}
-      {currentUser !== 'approver_user' && (
-        <div className="p-4 rounded-xl bg-amber-950/40 border border-amber-800/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-amber-200">
-          <div className="flex items-center gap-3">
-            <ShieldAlert size={20} className="text-amber-400 shrink-0" />
-            <div className="text-xs">
-              <span className="font-bold">You are currently signed in as: </span>
-              <code className="bg-amber-900/50 px-1.5 py-0.5 rounded text-amber-300 font-mono">{currentUser}</code>.
-              Only the designated approver (<code className="bg-amber-900/50 px-1.5 py-0.5 rounded text-amber-300 font-mono">approver_user</code>) can approve or reject requests.
-            </div>
+      {!canApprove && (
+        <div className="p-4 rounded-xl bg-amber-950/40 border border-amber-800/60 flex items-center gap-3 text-amber-200">
+          <ShieldAlert size={20} className="text-amber-400 shrink-0" />
+          <div className="text-xs">
+            <span className="font-bold">Signed in as: </span>
+            <code className="bg-amber-900/50 px-1.5 py-0.5 rounded text-amber-300 font-mono">
+              {currentUser?.email || currentUser?.username}
+            </code>{' '}
+            (role: <code className="bg-amber-900/50 px-1.5 py-0.5 rounded text-amber-300 font-mono">{currentUser?.role}</code>).
+            Only users with <code className="bg-amber-900/50 px-1.5 py-0.5 rounded text-amber-300 font-mono">approver</code> or{' '}
+            <code className="bg-amber-900/50 px-1.5 py-0.5 rounded text-amber-300 font-mono">admin</code> privileges can approve or reject requests.
           </div>
-          <button
-            onClick={handleSwitchToApprover}
-            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 shadow-md shadow-emerald-700/30 whitespace-nowrap"
-          >
-            <KeyRound size={13} /> Switch to Approver Role
-          </button>
         </div>
       )}
 

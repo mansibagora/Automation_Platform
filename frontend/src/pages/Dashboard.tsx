@@ -12,9 +12,11 @@ import {
   Activity,
 } from 'lucide-react';
 import type { DashboardSummary } from '../types';
-import api from '../api';
+import api, { getStoredUser } from '../api';
 
 export const Dashboard: React.FC = () => {
+  const currentUser = getStoredUser();
+  const canApprove = currentUser?.role === 'approver' || currentUser?.role === 'admin';
   const [summary, setSummary] = useState<DashboardSummary>({
     total_requests: 0,
     pending_approvals: 0,
@@ -35,8 +37,26 @@ export const Dashboard: React.FC = () => {
   }, []);
 
   const stats = [
-    { label: 'Total Requests', count: summary.total_requests, icon: Layers, color: 'text-indigo-400', border: 'border-indigo-800/40', link: '/approvals' },
-    { label: 'Pending Approvals', count: summary.pending_approvals, icon: Clock, color: 'text-amber-400', border: 'border-amber-800/40', link: '/approvals' },
+    {
+      label: 'Total Requests',
+      count: summary.total_requests,
+      icon: Layers,
+      color: 'text-indigo-400',
+      border: 'border-indigo-800/40',
+      link: canApprove ? '/approvals' : '/executions',
+    },
+    ...(canApprove
+      ? [
+          {
+            label: 'Pending Approvals',
+            count: summary.pending_approvals,
+            icon: Clock,
+            color: 'text-amber-400',
+            border: 'border-amber-800/40',
+            link: '/approvals',
+          },
+        ]
+      : []),
     { label: 'Running Executions', count: summary.running_executions, icon: ArrowUpRight, color: 'text-blue-400', border: 'border-blue-800/40', link: '/executions' },
     { label: 'Successful', count: summary.successful_executions, icon: CheckCircle, color: 'text-emerald-400', border: 'border-emerald-800/40', link: '/executions' },
     { label: 'Failed', count: summary.failed_executions, icon: XCircle, color: 'text-rose-400', border: 'border-rose-800/40', link: '/executions' },

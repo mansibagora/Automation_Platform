@@ -6,18 +6,22 @@ from datetime import datetime, timezone
 from contextlib import asynccontextmanager
 from typing import Optional
 
-from fastapi import FastAPI, Depends, HTTPException, Query
+from fastapi import FastAPI, Depends, HTTPException, Header, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from config import settings
-from database import init_db, get_db, log_audit
+from database import init_db, get_db, log_audit, hash_password, verify_password
 from schemas import (
     load_catalogue, get_automation_by_id,
     UserOut, LoginRequest, TokenResponse,
+    ChangePasswordRequest, CreateUserRequest, UpdateUserRequest,
     AutomationItem, CreateRequestPayload, ReviewActionPayload,
     RequestOut, ExecutionOut, DashboardSummary
 )
-from auth import get_current_user
+from auth import (
+    get_current_user, get_active_user, require_admin,
+    create_session_token, revoke_session_token, revoke_user_sessions, extract_bearer_token
+)
 from github_service import dispatch_workflow, sync_execution_status
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -56,21 +60,92 @@ def health():
     return {"status": "ok", "service": "lightweight-automation-portal"}
 
 
-# --- 2. Auth Endpoints ---
+# --- 2. Auth & Session Endpoints ---
 
 @app.post("/api/v1/auth/login", response_model=TokenResponse)
 def login(req: LoginRequest):
+    identifier = (req.email or req.username or "").strip()
+    if not identifier or not req.password:
+        raise HTTPException(status_code=422, detail="Email and password are required")
+
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("SELECT username, name, role, password_hash FROM users WHERE username = ?", (req.username,))
+    cursor.execute(
+        """SELECT username, email, name, role, password_hash, must_change_password, is_active
+           FROM users
+           WHERE LOWER(email) = LOWER(?) OR LOWER(username) = LOWER(?)""",
+        (identifier, identifier),
+    )
     row = cursor.fetchone()
     conn.close()
 
-    if not row or row["password_hash"] != req.password:
-        raise HTTPException(status_code=401, detail="Invalid username or password")
+    if not row or not verify_password(req.password, row["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
 
-    user_out = UserOut(username=row["username"], name=row["name"], role=row["role"])
-    return TokenResponse(access_token=user_out.username, user=user_out)
+    if not row["is_active"]:
+        raise HTTPException(status_code=403, detail="User account is disabled. Contact an administrator.")
+
+    access_token = create_session_token(row["username"])
+    log_audit(None, row["username"], "USER_LOGIN", f"Authenticated via email/password")
+
+    user_out = UserOut(
+        username=row["username"],
+        email=row["email"],
+        name=row["name"],
+        role=row["role"],
+        must_change_password=bool(row["must_change_password"]),
+        is_active=bool(row["is_active"]),
+    )
+    return TokenResponse(access_token=access_token, user=user_out)
+
+
+@app.post("/api/v1/auth/logout")
+def logout(authorization: Optional[str] = Header(None)):
+    token = extract_bearer_token(authorization)
+    username = revoke_session_token(token)
+    if username:
+        log_audit(None, username, "USER_LOGOUT", "Session revoked")
+    return {"status": "logged_out"}
+
+
+@app.post("/api/v1/auth/change-password", response_model=UserOut)
+def change_password(payload: ChangePasswordRequest, user: UserOut = Depends(get_current_user)):
+    if len(payload.new_password) < 8:
+        raise HTTPException(status_code=422, detail="New password must be at least 8 characters long")
+    if payload.new_password == payload.current_password:
+        raise HTTPException(status_code=422, detail="New password must be different from the current password")
+
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT password_hash FROM users WHERE username = ?", (user.username,))
+    row = cursor.fetchone()
+    if not row or not verify_password(payload.current_password, row["password_hash"]):
+        conn.close()
+        raise HTTPException(status_code=401, detail="Current password is incorrect")
+
+    new_hash = hash_password(payload.new_password)
+    cursor.execute(
+        "UPDATE users SET password_hash = ?, must_change_password = 0 WHERE username = ?",
+        (new_hash, user.username),
+    )
+    cursor.execute(
+        "SELECT username, email, name, role, must_change_password, is_active FROM users WHERE username = ?",
+        (user.username,),
+    )
+    updated = cursor.fetchone()
+    conn.commit()
+    conn.close()
+
+    log_audit(None, user.username, "PASSWORD_CHANGED", "User updated password")
+
+    return UserOut(
+        username=updated["username"],
+        email=updated["email"],
+        name=updated["name"],
+        role=updated["role"],
+        must_change_password=bool(updated["must_change_password"]),
+        is_active=bool(updated["is_active"]),
+    )
 
 
 @app.get("/api/v1/auth/me", response_model=UserOut)
@@ -78,15 +153,174 @@ def me(user: UserOut = Depends(get_current_user)):
     return user
 
 
+# --- 2b. Admin User Management ---
+
+@app.get("/api/v1/users", response_model=list[UserOut])
+def list_users(admin: UserOut = Depends(require_admin)):
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute(
+        "SELECT username, email, name, role, must_change_password, is_active FROM users ORDER BY created_at ASC, username ASC"
+    )
+    rows = cursor.fetchall()
+    conn.close()
+    return [
+        UserOut(
+            username=r["username"],
+            email=r["email"],
+            name=r["name"],
+            role=r["role"],
+            must_change_password=bool(r["must_change_password"]),
+            is_active=bool(r["is_active"]),
+        )
+        for r in rows
+    ]
+
+
+@app.post("/api/v1/users", response_model=UserOut)
+def create_user(payload: CreateUserRequest, admin: UserOut = Depends(require_admin)):
+    email = payload.email.strip().lower()
+    if not email or "@" not in email:
+        raise HTTPException(status_code=422, detail="A valid email address is required")
+    if payload.role not in ("requester", "approver", "admin"):
+        raise HTTPException(status_code=422, detail="Role must be one of: requester, approver, admin")
+    if len(payload.temporary_password) < 8:
+        raise HTTPException(status_code=422, detail="Temporary password must be at least 8 characters long")
+
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute(
+        "SELECT username FROM users WHERE LOWER(email) = ? OR LOWER(username) = ?",
+        (email, email),
+    )
+    if cursor.fetchone():
+        conn.close()
+        raise HTTPException(status_code=409, detail=f"User '{email}' already exists")
+
+    pw_hash = hash_password(payload.temporary_password)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    must_change = 1 if payload.must_change_password else 0
+
+    cursor.execute(
+        """INSERT INTO users
+           (username, email, name, role, password_hash, must_change_password, is_active, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, 1, ?)""",
+        (email, email, payload.name.strip(), payload.role, pw_hash, must_change, now_iso),
+    )
+    conn.commit()
+    conn.close()
+
+    log_audit(None, admin.username, "USER_CREATED", f"Created user {email} with role={payload.role}")
+
+    return UserOut(
+        username=email,
+        email=email,
+        name=payload.name.strip(),
+        role=payload.role,
+        must_change_password=bool(must_change),
+        is_active=True,
+    )
+
+
+@app.patch("/api/v1/users/{target_username}", response_model=UserOut)
+def update_user(target_username: str, payload: UpdateUserRequest, admin: UserOut = Depends(require_admin)):
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute(
+        "SELECT username, email, name, role, must_change_password, is_active FROM users WHERE username = ?",
+        (target_username,),
+    )
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if target_username == admin.username and payload.is_active is False:
+        conn.close()
+        raise HTTPException(status_code=400, detail="Administrators cannot disable their own account")
+    if target_username == admin.username and payload.role and payload.role != "admin":
+        conn.close()
+        raise HTTPException(status_code=400, detail="Administrators cannot downgrade their own role")
+
+    new_name = payload.name.strip() if payload.name is not None else row["name"]
+    new_role = payload.role if payload.role is not None else row["role"]
+    if new_role not in ("requester", "approver", "admin"):
+        conn.close()
+        raise HTTPException(status_code=422, detail="Role must be one of: requester, approver, admin")
+
+    new_active = (1 if payload.is_active else 0) if payload.is_active is not None else row["is_active"]
+
+    if payload.temporary_password is not None:
+        if len(payload.temporary_password) < 8:
+            conn.close()
+            raise HTTPException(status_code=422, detail="Temporary password must be at least 8 characters long")
+        new_hash = hash_password(payload.temporary_password)
+        cursor.execute(
+            """UPDATE users
+               SET name = ?, role = ?, is_active = ?, password_hash = ?, must_change_password = 1
+               WHERE username = ?""",
+            (new_name, new_role, new_active, new_hash, target_username),
+        )
+        revoke_user_sessions(target_username)
+    else:
+        cursor.execute(
+            "UPDATE users SET name = ?, role = ?, is_active = ? WHERE username = ?",
+            (new_name, new_role, new_active, target_username),
+        )
+        if not new_active:
+            revoke_user_sessions(target_username)
+
+    cursor.execute(
+        "SELECT username, email, name, role, must_change_password, is_active FROM users WHERE username = ?",
+        (target_username,),
+    )
+    updated = cursor.fetchone()
+    conn.commit()
+    conn.close()
+
+    log_audit(None, admin.username, "USER_UPDATED", f"Updated user {target_username} (role={new_role}, active={bool(new_active)})")
+
+    return UserOut(
+        username=updated["username"],
+        email=updated["email"],
+        name=updated["name"],
+        role=updated["role"],
+        must_change_password=bool(updated["must_change_password"]),
+        is_active=bool(updated["is_active"]),
+    )
+
+
+@app.delete("/api/v1/users/{target_username}")
+def delete_user(target_username: str, admin: UserOut = Depends(require_admin)):
+    if target_username == admin.username:
+        raise HTTPException(status_code=400, detail="Administrators cannot delete their own account")
+
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT username FROM users WHERE username = ?", (target_username,))
+    if not cursor.fetchone():
+        conn.close()
+        raise HTTPException(status_code=404, detail="User not found")
+
+    revoke_user_sessions(target_username)
+    cursor.execute("DELETE FROM sessions WHERE username = ?", (target_username,))
+    cursor.execute("DELETE FROM users WHERE username = ?", (target_username,))
+    conn.commit()
+    conn.close()
+
+    log_audit(None, admin.username, "USER_DELETED", f"Deleted user {target_username}")
+    return {"status": "deleted", "username": target_username}
+
+
 # --- 3. Automation Catalogue ---
 
 @app.get("/api/v1/automations", response_model=list[AutomationItem])
-def list_automations():
+def list_automations(user: UserOut = Depends(get_active_user)):
     return load_catalogue()
 
 
 @app.get("/api/v1/automations/{automation_id}", response_model=AutomationItem)
-def get_automation(automation_id: str):
+def get_automation(automation_id: str, user: UserOut = Depends(get_active_user)):
     auto = get_automation_by_id(automation_id)
     if not auto:
         raise HTTPException(status_code=404, detail="Automation not found in catalogue")
@@ -96,7 +330,7 @@ def get_automation(automation_id: str):
 # --- 4. Request Management ---
 
 @app.post("/api/v1/requests", response_model=RequestOut)
-def create_request(payload: CreateRequestPayload, user: UserOut = Depends(get_current_user)):
+def create_request(payload: CreateRequestPayload, user: UserOut = Depends(get_active_user)):
     auto = get_automation_by_id(payload.automation_id)
     if not auto:
         raise HTTPException(status_code=404, detail="Invalid automation ID")
@@ -158,13 +392,24 @@ def create_request(payload: CreateRequestPayload, user: UserOut = Depends(get_cu
 
 
 @app.get("/api/v1/requests", response_model=list[RequestOut])
-def list_requests(status: Optional[str] = None, user: UserOut = Depends(get_current_user)):
+def list_requests(status: Optional[str] = None, user: UserOut = Depends(get_active_user)):
     conn = get_db()
     cursor = conn.cursor()
-    if status:
+    is_reviewer = user.role in ("approver", "admin")
+    if status and is_reviewer:
         cursor.execute("SELECT * FROM automation_requests WHERE status = ? ORDER BY requested_at DESC", (status.upper(),))
-    else:
+    elif status:
+        cursor.execute(
+            "SELECT * FROM automation_requests WHERE status = ? AND requested_by = ? ORDER BY requested_at DESC",
+            (status.upper(), user.username),
+        )
+    elif is_reviewer:
         cursor.execute("SELECT * FROM automation_requests ORDER BY requested_at DESC")
+    else:
+        cursor.execute(
+            "SELECT * FROM automation_requests WHERE requested_by = ? ORDER BY requested_at DESC",
+            (user.username,),
+        )
     rows = cursor.fetchall()
     conn.close()
 
@@ -191,14 +436,16 @@ def list_requests(status: Optional[str] = None, user: UserOut = Depends(get_curr
 
 
 @app.get("/api/v1/approvals/pending", response_model=list[RequestOut])
-def list_pending_approvals(user: UserOut = Depends(get_current_user)):
+def list_pending_approvals(user: UserOut = Depends(get_active_user)):
+    if user.role not in ("approver", "admin"):
+        raise HTTPException(status_code=403, detail="Permission denied: Approver or admin privileges required")
     return list_requests(status="PENDING_APPROVAL", user=user)
 
 
 # --- 5. Approvals & Rejections ---
 
 @app.post("/api/v1/requests/{request_id}/approve", response_model=RequestOut)
-async def approve_request(request_id: str, payload: ReviewActionPayload = ReviewActionPayload(), user: UserOut = Depends(get_current_user)):
+async def approve_request(request_id: str, payload: ReviewActionPayload = ReviewActionPayload(), user: UserOut = Depends(get_active_user)):
     # 1. Role enforcement
     if user.role not in ("approver", "admin"):
         raise HTTPException(status_code=403, detail="Permission denied: Only designated approvers can approve requests")
@@ -278,7 +525,7 @@ async def approve_request(request_id: str, payload: ReviewActionPayload = Review
 
 
 @app.post("/api/v1/requests/{request_id}/reject", response_model=RequestOut)
-def reject_request(request_id: str, payload: ReviewActionPayload = ReviewActionPayload(), user: UserOut = Depends(get_current_user)):
+def reject_request(request_id: str, payload: ReviewActionPayload = ReviewActionPayload(), user: UserOut = Depends(get_active_user)):
     if user.role not in ("approver", "admin"):
         raise HTTPException(status_code=403, detail="Permission denied: Only designated approvers can reject requests")
 
@@ -334,7 +581,7 @@ def reject_request(request_id: str, payload: ReviewActionPayload = ReviewActionP
 def list_executions(
     automation_id: Optional[str] = None,
     status: Optional[str] = None,
-    user: UserOut = Depends(get_current_user)
+    user: UserOut = Depends(get_active_user)
 ):
     conn = get_db()
     cursor = conn.cursor()
@@ -385,7 +632,7 @@ def list_executions(
 
 
 @app.post("/api/v1/executions/{execution_id}/sync")
-async def sync_execution(execution_id: str, user: UserOut = Depends(get_current_user)):
+async def sync_execution(execution_id: str, user: UserOut = Depends(get_active_user)):
     res = await sync_execution_status(execution_id, user.username)
     return res
 
@@ -393,7 +640,7 @@ async def sync_execution(execution_id: str, user: UserOut = Depends(get_current_
 # --- 7. Dashboard Summary ---
 
 @app.get("/api/v1/dashboard/summary", response_model=DashboardSummary)
-def get_dashboard_summary(user: UserOut = Depends(get_current_user)):
+def get_dashboard_summary(user: UserOut = Depends(get_active_user)):
     conn = get_db()
     cursor = conn.cursor()
 

@@ -1,7 +1,6 @@
 import pytest
 from httpx import AsyncClient, ASGITransport
 import os
-import sqlite3
 
 # Set test environment
 os.environ["PORTAL_DB_PATH"] = "test_portal.db"
@@ -9,7 +8,8 @@ os.environ["PORTAL_SECRET_KEY"] = "test-secret"
 os.environ["DESIGNATED_APPROVER"] = "approver_user"
 
 from main import app
-from database import init_db, get_db
+from database import init_db
+from auth import create_session_token
 
 TEST_DB = os.path.join(os.path.dirname(os.path.dirname(__file__)), "test_portal.db")
 
@@ -32,11 +32,11 @@ async def client():
         yield c
 
 
-REQ_HEADERS = {"X-Portal-User": "engineer_user"}
-APPR_HEADERS = {"X-Portal-User": "approver_user"}
+def auth_headers(username: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {create_session_token(username)}"}
 
 
-# 1. Health & Catalogue Tests
+# 1. Health, Auth Protection & Catalogue Tests
 @pytest.mark.anyio
 async def test_health_check(client):
     r = await client.get("/health")
@@ -45,12 +45,18 @@ async def test_health_check(client):
 
 
 @pytest.mark.anyio
+async def test_unauthenticated_access_blocked(client):
+    for path in ("/api/v1/dashboard/summary", "/api/v1/automations", "/api/v1/requests", "/api/v1/executions", "/api/v1/users"):
+        r = await client.get(path)
+        assert r.status_code == 401
+
+
+@pytest.mark.anyio
 async def test_automation_catalogue(client):
-    r = await client.get("/api/v1/automations")
+    r = await client.get("/api/v1/automations", headers=auth_headers("engineer_user"))
     assert r.status_code == 200
     items = r.json()
     assert len(items) == 10  # 10 predefined automations
-    # Verify fixed actions
     for item in items:
         assert item["action"] in ("START", "STOP")
         assert item["os"] in ("Linux", "Windows")
@@ -64,7 +70,7 @@ async def test_submit_missing_sid(client):
         "automation_id": "hana-linux-start",
         "sid": "",
         "parameters": {"instance_number": "00"}
-    }, headers=REQ_HEADERS)
+    }, headers=auth_headers("engineer_user"))
     assert r.status_code == 422
 
 
@@ -73,8 +79,8 @@ async def test_submit_missing_required_parameter(client):
     r = await client.post("/api/v1/requests", json={
         "automation_id": "hana-linux-start",
         "sid": "HDB",
-        "parameters": {}  # Missing instance_number
-    }, headers=REQ_HEADERS)
+        "parameters": {}
+    }, headers=auth_headers("engineer_user"))
     assert r.status_code == 422
     assert "Instance Number" in r.json()["detail"]
 
@@ -85,28 +91,27 @@ async def test_submit_valid_request(client):
         "automation_id": "hana-linux-start",
         "sid": "HDB",
         "parameters": {"instance_number": "00", "target_host": "hana01.corp"}
-    }, headers=REQ_HEADERS)
+    }, headers=auth_headers("engineer_user"))
     assert r.status_code == 200
     data = r.json()
     assert data["status"] == "PENDING_APPROVAL"
     assert data["sid"] == "HDB"
-    assert data["action"] == "START"  # Predefined immutable action preserved
+    assert data["action"] == "START"
     assert data["requested_by"] == "engineer_user"
 
 
 # 3. Approval Workflow & Authorization Tests
 @pytest.mark.anyio
 async def test_unauthorized_approval_denied(client):
-    # Submit request first
+    req_headers = auth_headers("engineer_user")
     sub = await client.post("/api/v1/requests", json={
         "automation_id": "oracle-linux-start",
         "sid": "ORCL",
         "parameters": {}
-    }, headers=REQ_HEADERS)
+    }, headers=req_headers)
     req_id = sub.json()["id"]
 
-    # Requester tries to approve own request -> 403 Forbidden
-    appr = await client.post(f"/api/v1/requests/{req_id}/approve", json={"comment": "Self-approved"}, headers=REQ_HEADERS)
+    appr = await client.post(f"/api/v1/requests/{req_id}/approve", json={"comment": "Self-approved"}, headers=req_headers)
     assert appr.status_code == 403
     assert "Only designated approvers" in appr.json()["detail"]
 
@@ -117,16 +122,16 @@ async def test_approver_can_reject_request(client):
         "automation_id": "oracle-linux-stop",
         "sid": "ORCL",
         "parameters": {}
-    }, headers=REQ_HEADERS)
+    }, headers=auth_headers("engineer_user"))
     req_id = sub.json()["id"]
 
-    rej = await client.post(f"/api/v1/requests/{req_id}/reject", json={"comment": "Maintenance window expired"}, headers=APPR_HEADERS)
+    appr_headers = auth_headers("approver_user")
+    rej = await client.post(f"/api/v1/requests/{req_id}/reject", json={"comment": "Maintenance window expired"}, headers=appr_headers)
     assert rej.status_code == 200
     assert rej.json()["status"] == "REJECTED"
     assert rej.json()["reviewed_by"] == "approver_user"
 
-    # Verify no execution was triggered for rejected request
-    execs = await client.get("/api/v1/executions")
+    execs = await client.get("/api/v1/executions", headers=appr_headers)
     assert all(e["request_id"] != req_id for e in execs.json())
 
 
@@ -136,18 +141,17 @@ async def test_approver_can_approve_and_trigger_workflow(client):
         "automation_id": "sap-linux-start",
         "sid": "S4H",
         "parameters": {"instance_number": "01"}
-    }, headers=REQ_HEADERS)
+    }, headers=auth_headers("engineer_user"))
     req_id = sub.json()["id"]
 
-    # Approver approves
-    appr = await client.post(f"/api/v1/requests/{req_id}/approve", json={"comment": "Approved for go-live"}, headers=APPR_HEADERS)
+    appr_headers = auth_headers("approver_user")
+    appr = await client.post(f"/api/v1/requests/{req_id}/approve", json={"comment": "Approved for go-live"}, headers=appr_headers)
     assert appr.status_code == 200
     res = appr.json()
     assert res["status"] == "RUNNING"
     assert res["execution_id"] is not None
 
-    # Check execution history
-    execs = await client.get("/api/v1/executions")
+    execs = await client.get("/api/v1/executions", headers=appr_headers)
     assert execs.status_code == 200
     matching = [e for e in execs.json() if e["request_id"] == req_id]
     assert len(matching) == 1
@@ -164,15 +168,14 @@ async def test_duplicate_approval_prevented(client):
         "automation_id": "sap-windows-start",
         "sid": "ERP",
         "parameters": {"instance_number": "00"}
-    }, headers=REQ_HEADERS)
+    }, headers=auth_headers("engineer_user"))
     req_id = sub.json()["id"]
 
-    # First approval
-    a1 = await client.post(f"/api/v1/requests/{req_id}/approve", headers=APPR_HEADERS)
+    appr_headers = auth_headers("approver_user")
+    a1 = await client.post(f"/api/v1/requests/{req_id}/approve", headers=appr_headers)
     assert a1.status_code == 200
 
-    # Second approval attempt -> 409 Conflict
-    a2 = await client.post(f"/api/v1/requests/{req_id}/approve", headers=APPR_HEADERS)
+    a2 = await client.post(f"/api/v1/requests/{req_id}/approve", headers=appr_headers)
     assert a2.status_code == 409
 
 
@@ -183,21 +186,23 @@ async def test_execution_status_sync(client):
         "automation_id": "hana-linux-stop",
         "sid": "HDB",
         "parameters": {"instance_number": "00"}
-    }, headers=REQ_HEADERS)
+    }, headers=auth_headers("engineer_user"))
     req_id = sub.json()["id"]
-    await client.post(f"/api/v1/requests/{req_id}/approve", headers=APPR_HEADERS)
 
-    execs = await client.get(f"/api/v1/executions")
+    appr_headers = auth_headers("approver_user")
+    await client.post(f"/api/v1/requests/{req_id}/approve", headers=appr_headers)
+
+    execs = await client.get("/api/v1/executions", headers=appr_headers)
     exec_id = [e["id"] for e in execs.json() if e["request_id"] == req_id][0]
 
-    sync_resp = await client.post(f"/api/v1/executions/{exec_id}/sync", headers=APPR_HEADERS)
+    sync_resp = await client.post(f"/api/v1/executions/{exec_id}/sync", headers=appr_headers)
     assert sync_resp.status_code == 200
     assert sync_resp.json()["status"] in ("RUNNING", "COMPLETED")
 
 
 @pytest.mark.anyio
 async def test_dashboard_summary(client):
-    r = await client.get("/api/v1/dashboard/summary", headers=REQ_HEADERS)
+    r = await client.get("/api/v1/dashboard/summary", headers=auth_headers("engineer_user"))
     assert r.status_code == 200
     data = r.json()
     assert "total_requests" in data
@@ -205,3 +210,89 @@ async def test_dashboard_summary(client):
     assert "running_executions" in data
     assert "successful_executions" in data
     assert "failed_executions" in data
+
+
+# 5. Login, Forced Password Change, Logout & Admin User Management Tests
+@pytest.mark.anyio
+async def test_login_forced_password_change_logout_and_user_management(client):
+    admin_hdrs = auth_headers("admin_user")
+
+    # Initial bootstrap admins exist with must_change_password=True
+    users_resp = await client.get("/api/v1/users", headers=admin_hdrs)
+    assert users_resp.status_code == 200
+    emails = {u["email"]: u for u in users_resp.json()}
+    assert "mansi.bagora@matthey.com" in emails
+    assert "arghya.singhroy@matthey.com" in emails
+    assert emails["mansi.bagora@matthey.com"]["role"] == "admin"
+    assert emails["mansi.bagora@matthey.com"]["must_change_password"] is True
+    assert emails["arghya.singhroy@matthey.com"]["role"] == "admin"
+    assert emails["arghya.singhroy@matthey.com"]["must_change_password"] is True
+
+    # Non-admin (requester & approver) cannot access user management or privilege assignment
+    req_users = await client.get("/api/v1/users", headers=auth_headers("engineer_user"))
+    assert req_users.status_code == 403
+    appr_users = await client.get("/api/v1/users", headers=auth_headers("approver_user"))
+    assert appr_users.status_code == 403
+    appr_create = await client.post("/api/v1/users", json={
+        "email": "blocked@matthey.com",
+        "name": "Blocked",
+        "role": "admin",
+        "temporary_password": "TempUserPass!99",
+    }, headers=auth_headers("approver_user"))
+    assert appr_create.status_code == 403
+
+    # Requester cannot access pending approvals endpoint
+    req_pending = await client.get("/api/v1/approvals/pending", headers=auth_headers("engineer_user"))
+    assert req_pending.status_code == 403
+    appr_pending = await client.get("/api/v1/approvals/pending", headers=auth_headers("approver_user"))
+    assert appr_pending.status_code == 200
+
+    # Admin creates a new user with temporary password
+    create_resp = await client.post("/api/v1/users", json={
+        "email": "test.operator@matthey.com",
+        "name": "Test Operator",
+        "role": "requester",
+        "temporary_password": "TempUserPass!99",
+        "must_change_password": True
+    }, headers=admin_hdrs)
+    assert create_resp.status_code == 200
+    assert create_resp.json()["must_change_password"] is True
+
+    # Bad password fails
+    bad_login = await client.post("/api/v1/auth/login", json={
+        "email": "test.operator@matthey.com",
+        "password": "WrongPassword!"
+    })
+    assert bad_login.status_code == 401
+
+    # Valid login succeeds with must_change_password=True
+    login_resp = await client.post("/api/v1/auth/login", json={
+        "email": "test.operator@matthey.com",
+        "password": "TempUserPass!99"
+    })
+    assert login_resp.status_code == 200
+    token = login_resp.json()["access_token"]
+    user_hdrs = {"Authorization": f"Bearer {token}"}
+    assert login_resp.json()["user"]["must_change_password"] is True
+
+    # Dashboard is blocked until temporary password is changed
+    blocked_dash = await client.get("/api/v1/dashboard/summary", headers=user_hdrs)
+    assert blocked_dash.status_code == 403
+
+    # Change password succeeds and unlocks dashboard
+    ch_resp = await client.post("/api/v1/auth/change-password", json={
+        "current_password": "TempUserPass!99",
+        "new_password": "NewSecurePassword!123"
+    }, headers=user_hdrs)
+    assert ch_resp.status_code == 200
+    assert ch_resp.json()["must_change_password"] is False
+
+    ok_dash = await client.get("/api/v1/dashboard/summary", headers=user_hdrs)
+    assert ok_dash.status_code == 200
+
+    # Logout revokes session token
+    logout_resp = await client.post("/api/v1/auth/logout", headers=user_hdrs)
+    assert logout_resp.status_code == 200
+
+    revoked_me = await client.get("/api/v1/auth/me", headers=user_hdrs)
+    assert revoked_me.status_code == 401

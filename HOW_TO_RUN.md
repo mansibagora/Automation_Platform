@@ -102,23 +102,26 @@ API Documentation (Swagger) is available at:
 
 ---
 
-## 🎯 Quick 3-Step Test Run in the UI
+## 🎯 Quick 4-Step Test Run in the UI
 
-1. **Submit a Request (as Engineer):**
+1. **Sign In & Change Temporary Password:**
+   - Visiting `http://localhost:5173` redirects to `/login`.
+   - Sign in with one of the initial administrator accounts (`mansi.bagora@matthey.com` or `arghya.singhroy@matthey.com`) using the temporary password provided separately.
+   - On first login, you will be prompted to set a new password (minimum 8 characters) before accessing the dashboard.
+
+2. **Submit a Request:**
    - Click **"Catalogue"** in the left menu.
    - Choose **HANA Start** (or any SAP/Oracle automation) and click **"Configure & Request"**.
    - Type `HDB` as the System ID (SID) and instance number `00`.
    - Click **"Submit Request"**.
 
-2. **Approve the Request (as Approver):**
+3. **Approve the Request (as Approver or Admin):**
    - Click **"Approvals"** in the left menu.
-   - Click the green **"Switch to Approver Role"** button (or change the dropdown in the sidebar to `approver_user`).
    - Click **"Approve"** on your pending request, then click **"Confirm APPROVE"**.
 
-3. **Watch the Execution:**
+4. **Watch the Execution:**
    - Click **"Executions"** in the left menu.
-   - You will see the execution start (`RUNNING`), generate logs, and complete (`COMPLETED`).
-   - Click **"Logs"** to inspect run output.
+   - You will see the execution start (`QUEUED` / `RUNNING`), and you can click **"Sync"** to advance/poll status and **"Logs"** to inspect run output.
 
 ---
 

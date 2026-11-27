@@ -1,19 +1,43 @@
 import React from 'react';
-import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, Layers, CheckSquare, History, Shield } from 'lucide-react';
+import { NavLink, useNavigate } from 'react-router-dom';
+import { LayoutDashboard, Layers, CheckSquare, History, Shield, Users, KeyRound, LogOut } from 'lucide-react';
+import type { User } from '../types';
+import api, { clearAuthSession } from '../api';
 
 interface Props {
-  currentUser: string;
-  onUserChange: (user: string) => void;
+  user: User;
 }
 
-export const Sidebar: React.FC<Props> = ({ currentUser, onUserChange }) => {
+export const Sidebar: React.FC<Props> = ({ user }) => {
+  const navigate = useNavigate();
+
+  const canApprove = user.role === 'approver' || user.role === 'admin';
+
   const navItems = [
     { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { to: '/catalogue', label: 'Catalogue', icon: Layers },
-    { to: '/approvals', label: 'Approvals', icon: CheckSquare },
+    ...(canApprove ? [{ to: '/approvals', label: 'Approvals', icon: CheckSquare }] : []),
     { to: '/executions', label: 'Executions', icon: History },
+    ...(user.role === 'admin' ? [{ to: '/users', label: 'Users', icon: Users }] : []),
   ];
+
+  const handleLogout = async () => {
+    try {
+      await api.post('/api/v1/auth/logout');
+    } catch {
+      // Clear local session even if token already expired
+    } finally {
+      clearAuthSession();
+      navigate('/login', { replace: true });
+    }
+  };
+
+  const roleBadgeClass =
+    user.role === 'admin'
+      ? 'bg-rose-950 text-rose-400 border border-rose-700/50'
+      : user.role === 'approver'
+      ? 'bg-emerald-950 text-emerald-400 border border-emerald-700/50'
+      : 'bg-indigo-950 text-indigo-400 border border-indigo-700/50';
 
   return (
     <aside className="w-64 flex flex-col h-screen bg-slate-900 border-r border-slate-800">
@@ -50,34 +74,38 @@ export const Sidebar: React.FC<Props> = ({ currentUser, onUserChange }) => {
         ))}
       </nav>
 
-      {/* User Role Switcher */}
-      <div className="px-4 py-4 border-t border-slate-800 bg-slate-950/60">
-        <div className="flex items-center justify-between mb-2">
+      {/* Authenticated User Session Panel */}
+      <div className="px-4 py-4 border-t border-slate-800 bg-slate-950/60 space-y-3">
+        <div className="flex items-center justify-between">
           <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-            <Shield size={13} className="text-indigo-400" /> Active Role
+            <Shield size={13} className="text-indigo-400" /> Session
           </span>
-          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-            currentUser === 'approver_user'
-              ? 'bg-emerald-950 text-emerald-400 border border-emerald-700/50'
-              : 'bg-indigo-950 text-indigo-400 border border-indigo-700/50'
-          }`}>
-            {currentUser === 'approver_user' ? 'Approver' : 'Requester'}
+          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full uppercase ${roleBadgeClass}`}>
+            {user.role}
           </span>
         </div>
-        <select
-          value={currentUser}
-          onChange={(e) => onUserChange(e.target.value)}
-          className="w-full bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-2 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-medium"
-        >
-          <option value="engineer_user">Requester (engineer_user)</option>
-          <option value="approver_user">Designated Approver (approver_user)</option>
-          <option value="admin_user">Admin (admin_user)</option>
-        </select>
-        <p className="text-[11px] text-slate-400 mt-2 leading-relaxed">
-          {currentUser === 'approver_user'
-            ? '✓ Can review & trigger GitHub Actions'
-            : '✓ Can submit infrastructure requests'}
-        </p>
+
+        <div className="text-xs">
+          <p className="font-semibold text-white truncate">{user.name}</p>
+          <p className="text-[11px] text-slate-400 truncate font-mono">{user.email || user.username}</p>
+        </div>
+
+        <div className="flex flex-col gap-1.5 pt-1">
+          <button
+            type="button"
+            onClick={() => navigate('/change-password')}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition-colors"
+          >
+            <KeyRound size={13} /> Change Password
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-800/70 hover:bg-rose-950/80 hover:text-rose-300 text-slate-300 text-xs font-medium transition-colors"
+          >
+            <LogOut size={13} /> Sign Out
+          </button>
+        </div>
       </div>
     </aside>
   );

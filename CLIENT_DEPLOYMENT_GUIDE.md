@@ -223,9 +223,13 @@ PYTHONPATH=. .venv/bin/pytest tests/test_portal.py -v
 
 ---
 
-## 9. Security Best Practices
+## 9. Security, Authentication & User Management
 
-1. **Never commit `.env` with live GitHub credentials.** Keep `.env` strictly local or managed via secret managers (Vault, AWS Secrets Manager, etc.).
-2. **Rotate `PORTAL_SECRET_KEY`** before opening the portal to internal networks.
-3. **Restrict Approver Role:** In `backend/database.py` (or through the database), ensure only authorized infrastructure team leads are granted the `approver` role.
-4. **Use HTTPS:** In enterprise environments, always terminate SSL/TLS via Nginx, Traefik, or an AWS Application Load Balancer.
+1. **Never commit `.env` with live GitHub credentials or plaintext passwords.** Keep `.env` strictly local or managed via secret managers (Vault, AWS Secrets Manager, etc.).
+2. **Rotate `PORTAL_SECRET_KEY`** before opening the portal to internal networks (this key signs all session tokens).
+3. **Initial Admin Onboarding:** Sign in at `/login` as `mansi.bagora@matthey.com` or `arghya.singhroy@matthey.com` using the out-of-band temporary password. The portal enforces an immediate password change at `/change-password` before granting dashboard access.
+4. **Role-Based Access Control & User Management:**
+   - `requester`: Can view Dashboard & Catalogue, submit requests, and view Executions. Does **not** see or access **Approvals** (`/approvals`, `/api/v1/approvals/pending`) or **Users** (`/users`, `/api/v1/users`).
+   - `approver`: All `requester` permissions plus **Approvals** (`/approvals`) to Approve/Reject requests and trigger GitHub Actions dispatch. Does **not** see or access **Users** or role management.
+   - `admin`: All `approver` permissions plus full **Users** management (`/users`) to create users, assign roles, reset temporary passwords, and disable/delete accounts.
+5. **Use HTTPS:** In enterprise environments, always terminate SSL/TLS via Nginx, Traefik, or an AWS Application Load Balancer.

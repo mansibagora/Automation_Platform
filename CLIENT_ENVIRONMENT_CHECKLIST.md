@@ -20,7 +20,7 @@ This checklist contains everything you need to review and configure before runni
 | **Allowed CORS Domains** | `backend/.env` | `http://localhost:5173,...` | Add client internal IP or hostname |
 | **Portal Secret Key** | `backend/.env` | `portal-dev-secret-key...` | Generate a secure random string |
 | **Designated Approver & Default User** | `backend/.env` / `frontend/.env` | `approver_user` / `engineer_user` | Match usernames in `users` table |
-| **Initial User Passwords** | `backend/database.py` | `dev123`, `app123`, `admin123` | Change for customer production |
+| **Initial Admin Accounts** | `backend/database.py` / `/users` | `mansi.bagora@matthey.com`, `arghya.singhroy@matthey.com` | Change temporary passwords on first login; manage users at `/users` |
 
 ---
 
@@ -107,12 +107,20 @@ Open `backend/automations.json` and verify:
 * **Default:** `DESIGNATED_APPROVER=approver_user`
 * **Purpose:** Only this username (or a user with role `approver` or `admin`) can approve requests.
 
-#### C. User Accounts & Passwords
-* **Default seeded accounts (in `backend/database.py`):**
-  - **Requester:** `engineer_user` (password: `dev123`)
-  - **Approver:** `approver_user` (password: `app123`)
-  - **Admin:** `admin_user` (password: `admin123`)
-* **Client Handover Action:** For client production, change default passwords or add team members directly to the SQLite `users` table in `backend/portal.db`.
+#### C. Initial Admin Accounts, Authentication & User Management
+* **Authentication:** All dashboard, catalogue, request, approval, execution, and user management routes require an authenticated Bearer session (`POST /api/v1/auth/login`). Passwords are stored as salted `PBKDF2-HMAC-SHA256` hashes (600,000 iterations).
+* **Initial High-Privilege Admin Accounts:**
+  - `mansi.bagora@matthey.com` (`role: admin`, forced password change on first login)
+  - `arghya.singhroy@matthey.com` (`role: admin`, forced password change on first login)
+  - Temporary passwords are distributed out-of-band and are **never** stored in plaintext. Both administrators must change their temporary password upon first login before accessing the dashboard.
+* **Password Management & Logout:**
+  - Users can change their password at any time via **Change Password** in the left sidebar (`POST /api/v1/auth/change-password`).
+  - Clicking **Sign Out** (`POST /api/v1/auth/logout`) immediately revokes the active session token on the backend.
+* **Adding & Managing Users (Admin Only):**
+  1. Sign in as an `admin` user and click **Users** in the left sidebar (`/users`).
+  2. Click **Add User**, enter the user's **Full Name**, **Email Address**, **Role** (`requester`, `approver`, or `admin`), and a **Temporary Password** (min 8 characters). New users are automatically flagged to change their temporary password on first login.
+  3. To update a user's role, disable/re-enable their account, or issue a temporary password reset, click **Edit** next to the user. Resetting a password or disabling an account automatically revokes active sessions for that user.
+  4. To remove an account, click **Delete** next to the user (administrators cannot delete or disable their own account).
 
 ---
 
