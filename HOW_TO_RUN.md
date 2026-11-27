@@ -16,13 +16,13 @@ The portal has two simple parts:
 
 ## 📋 What You Need Installed
 - **Git**
-- **Python 3.10+**
-- **Node.js 18+**
+- **Python 3.12**
+- **Node.js 16.20.2**
 
 Check with:
 ```bash
 git --version
-python3 --version
+python3.12 --version
 node -v
 ```
 
@@ -40,7 +40,7 @@ node -v
 2. Go into `backend` and create your Python environment:
    ```bash
    cd backend
-   python3 -m venv .venv
+   python3.12 -m venv .venv
    ```
 
 3. Activate your virtual environment:

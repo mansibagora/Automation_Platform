@@ -6,17 +6,20 @@ This checklist contains everything you need to review and configure before runni
 
 ## 📋 Quick Configuration Summary Matrix
 
-| Setting | Configuration File | Current / Default Value | What to Update For Client |
+| Setting | Configuration File | Default Value | What to Update For Client |
 | :--- | :--- | :--- | :--- |
-| **GitHub Repository** | `backend/.env` | `GITHUB_REPO=` | Client's repo: `organization/repo-name` |
-| **GitHub Access Token** | `backend/.env` | `GITHUB_TOKEN=` | Personal Access Token with `repo` scope |
-| **Workflow Filenames** | `backend/automations.json` | e.g. `hana_start.yml` | Verify matches `.github/workflows/*.yml` |
-| **Git Branch Reference** | `backend/automations.json` | `"main"` | Update if client uses `master` or `prod` |
-| **Backend Server Port** | `backend/.env` | `PORTAL_PORT=8000` | Change if port 8000 is occupied (e.g. 8080) |
-| **Frontend Proxy Port** | `frontend/vite.config.ts` | `http://127.0.0.1:8000` | Update if backend port was changed |
+| **GitHub Organization & Repo** | `backend/.env` | `GITHUB_ORG=`, `GITHUB_REPO=` | Set `GITHUB_REPO=org/repo` (or `GITHUB_ORG` + `GITHUB_REPO`) |
+| **GitHub Access Token** | `backend/.env` | `GITHUB_TOKEN=` | Personal Access Token with `repo` / `workflow` scope |
+| **GitHub Enterprise URLs** | `backend/.env` | `https://api.github.com`, `https://github.com` | Override `GITHUB_API_BASE_URL` & `GITHUB_WEB_BASE_URL` for GHES |
+| **Global Branch Override** | `backend/.env` | `GITHUB_BRANCH_OVERRIDE=` | Set to `master` or `prod` to override all `git_ref` entries globally |
+| **Simulation / Mock Mode** | `backend/.env` | `FORCE_MOCK_MODE=false` | Set `true` to force dry-run simulation even with token configured |
+| **Catalogue & DB Paths** | `backend/.env` | `automations.json`, `portal.db` | Set absolute paths on RHEL if stored outside app dir (e.g. `/var/lib/portal/`) |
+| **Workflow Definitions** | `backend/automations.json` | 10 predefined workflows | Edit or append JSON entries (zero Python/React code changes needed) |
+| **Backend Host & Port** | `backend/.env` | `PORTAL_HOST=0.0.0.0`, `PORTAL_PORT=8000` | Change if port 8000 is occupied (e.g. `8080`) |
+| **Frontend Proxy & API URL** | `frontend/.env` | `VITE_API_PROXY_TARGET=http://127.0.0.1:8000` | Update `VITE_PORT`, `VITE_API_PROXY_TARGET`, or `VITE_API_BASE_URL` |
 | **Allowed CORS Domains** | `backend/.env` | `http://localhost:5173,...` | Add client internal IP or hostname |
 | **Portal Secret Key** | `backend/.env` | `portal-dev-secret-key...` | Generate a secure random string |
-| **Designated Approver** | `backend/.env` | `approver_user` | Lead approver's username |
+| **Designated Approver & Default User** | `backend/.env` / `frontend/.env` | `approver_user` / `engineer_user` | Match usernames in `users` table |
 | **Initial User Passwords** | `backend/database.py` | `dev123`, `app123`, `admin123` | Change for customer production |
 
 ---
@@ -113,7 +116,46 @@ Open `backend/automations.json` and verify:
 
 ---
 
-### 4. Pre-Flight Verification Checklist (Smoke Test)
+### 4. Adding or Modifying Automation Workflows (Zero Code Changes)
+
+All automations are driven by `backend/automations.json` (or the custom file configured via `CATALOGUE_PATH` in `backend/.env`). Adding, disabling, or modifying a workflow requires **no Python or React code changes**.
+
+1. Open `backend/automations.json` and add a new object inside `"automations"`:
+   ```json
+   {
+     "id": "sap-linux-restart",
+     "name": "SAP Restart",
+     "category": "SAP",
+     "os": "Linux",
+     "action": "START",
+     "description": "Restart SAP application server instances on Linux hosts.",
+     "workflow_file": "sap_restart_linux.yml",
+     "git_ref": "main",
+     "enabled": true,
+     "requires_configuration": false,
+     "required_inputs": [
+       {
+         "name": "sid",
+         "label": "System ID (SID)",
+         "type": "string",
+         "placeholder": "e.g. S4H",
+         "regex": "^[A-Za-z0-9]{3}$",
+         "description": "3-character SAP System ID"
+       }
+     ],
+     "optional_inputs": [],
+     "github_input_mapping": {
+       "sid": "sid",
+       "action": "action"
+     }
+   }
+   ```
+2. Optional per-workflow repository override: add `"github_repo": "other-org/other-repo"` to target a different repository for a specific workflow.
+3. No restart is required for the backend to serve updated `automations.json` entries (the catalogue is read dynamically per request).
+
+---
+
+### 5. Pre-Flight Verification Checklist (Smoke Test)
 
 Run these 4 quick commands on the client machine to confirm everything is operational:
 

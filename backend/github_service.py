@@ -21,7 +21,8 @@ async def dispatch_workflow(
     """
     exec_id = f"exec-{uuid.uuid4().hex[:8]}"
     workflow_file = automation["workflow_file"]
-    git_ref = automation.get("git_ref", "main")
+    git_ref = settings.github_branch_override or automation.get("git_ref") or settings.github_default_branch
+    target_repo = automation.get("github_repo") or settings.resolved_github_repo
     fixed_action = automation["action"]
 
     # 1. Prepare exact inputs mapped according to automation definition
@@ -44,8 +45,8 @@ async def dispatch_workflow(
 
     now_iso = datetime.now(timezone.utc).isoformat()
 
-    # 2. Check if token & repo configured
-    if not settings.github_token or not settings.github_repo:
+    # 2. Check if token & repo configured (or forced mock mode)
+    if settings.force_mock_mode or not settings.github_token or not target_repo:
         # Graceful development mock mode: Record simulated queued execution with clear trace
         log_msg = f"[MOCK DISPATCH] GitHub Token/Repo not configured. Simulated dispatch for {workflow_file} with inputs: {inputs}"
         logger.info(log_msg)
@@ -73,11 +74,11 @@ async def dispatch_workflow(
         }
 
     # 3. Real GitHub API Call
-    url = f"https://api.github.com/repos/{settings.github_repo}/actions/workflows/{workflow_file}/dispatches"
+    url = f"{settings.resolved_github_api_base}/repos/{target_repo}/actions/workflows/{workflow_file}/dispatches"
     headers = {
         "Authorization": f"Bearer {settings.github_token}",
         "Accept": "application/vnd.github.v3+json",
-        "X-GitHub-Api-Version": "2022-11-28",
+        "X-GitHub-Api-Version": settings.github_api_version,
     }
     body = {
         "ref": git_ref,
@@ -85,7 +86,7 @@ async def dispatch_workflow(
     }
 
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with httpx.AsyncClient(timeout=settings.github_timeout_seconds) as client:
             resp = await client.post(url, json=body, headers=headers)
 
             if resp.status_code == 204:
@@ -94,7 +95,7 @@ async def dispatch_workflow(
                 run_url = None
 
                 # Safely attempt to fetch the recent run
-                runs_url = f"https://api.github.com/repos/{settings.github_repo}/actions/workflows/{workflow_file}/runs?per_page=1"
+                runs_url = f"{settings.resolved_github_api_base}/repos/{target_repo}/actions/workflows/{workflow_file}/runs?per_page=1"
                 runs_resp = await client.get(runs_url, headers=headers)
                 if runs_resp.status_code == 200:
                     runs_data = runs_resp.json().get("workflow_runs", [])
@@ -103,7 +104,7 @@ async def dispatch_workflow(
                         run_url = runs_data[0].get("html_url")
 
                 if not run_url and run_id:
-                    run_url = f"https://github.com/{settings.github_repo}/actions/runs/{run_id}"
+                    run_url = f"{settings.resolved_github_web_base}/{target_repo}/actions/runs/{run_id}"
 
                 conn = get_db()
                 cursor = conn.cursor()
@@ -185,8 +186,10 @@ async def sync_execution_status(execution_id: str, operator: str) -> dict:
     curr_status = row["status"]
     run_id = row["github_run_id"]
 
+    target_repo = settings.resolved_github_repo
+
     # If mock run, transition sensibly for simulation: QUEUED -> RUNNING -> COMPLETED
-    if not settings.github_token or not settings.github_repo or (run_id and "mock" in run_id):
+    if settings.force_mock_mode or not settings.github_token or not target_repo or (run_id and "mock" in run_id):
         new_status = "COMPLETED" if curr_status == "RUNNING" else "RUNNING"
         now_iso = datetime.now(timezone.utc).isoformat()
         cursor.execute(
@@ -204,14 +207,15 @@ async def sync_execution_status(execution_id: str, operator: str) -> dict:
         conn.close()
         return {"status": curr_status, "message": "No GitHub Run ID associated to sync"}
 
-    url = f"https://api.github.com/repos/{settings.github_repo}/actions/runs/{run_id}"
+    url = f"{settings.resolved_github_api_base}/repos/{target_repo}/actions/runs/{run_id}"
     headers = {
         "Authorization": f"Bearer {settings.github_token}",
         "Accept": "application/vnd.github.v3+json",
+        "X-GitHub-Api-Version": settings.github_api_version,
     }
 
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
+        async with httpx.AsyncClient(timeout=settings.github_sync_timeout_seconds) as client:
             resp = await client.get(url, headers=headers)
             if resp.status_code == 200:
                 data = resp.json()

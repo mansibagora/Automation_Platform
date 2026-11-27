@@ -9,13 +9,13 @@ This guide provides end-to-end instructions for deploying, configuring, and oper
 The portal runs directly on the local operating system without requiring Docker, Kubernetes, RabbitMQ, or external database clusters.
 
 ### Recommended System Specifications:
-- **Operating System:** Linux (Ubuntu 20.04+, RHEL 8+, Rocky Linux 8+, Debian 11+), macOS 12+, or Windows Server 2019+
+- **Operating System:** RHEL 9.4 (or compatible Linux: RHEL 8+, Rocky Linux 8+, Ubuntu 20.04+, Debian 11+), macOS 12+, or Windows Server 2019+
 - **CPU:** 2 vCPU minimum
 - **RAM:** 2 GB minimum (4 GB recommended)
 - **Disk:** 10 GB free space
 - **Runtimes:**
-  - **Python:** 3.10, 3.11, 3.12, or 3.13 (with `python3-venv` and `pip`)
-  - **Node.js:** 18.x, 20.x, or 22.x LTS (with `npm`)
+  - **Python:** 3.12 (with `venv` and `pip`; on RHEL 9.4 install via `sudo dnf install -y python3.12 python3.12-pip`)
+  - **Node.js:** 16.20.2 (with `npm`)
 
 ### Network & Firewall Requirements:
 - **Inbound:** Port `8000` (Backend API) and Port `5173` (Frontend) or Port `80`/`443` if using Nginx reverse proxy.
@@ -40,7 +40,7 @@ git checkout standalone-lightweight-portal
 ### Step 3.1: Python Virtual Environment & Dependencies
 ```bash
 cd backend
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
 pip install --upgrade pip
 pip install -r requirements.txt
@@ -52,23 +52,32 @@ Copy the configuration template:
 cp .env.example .env
 ```
 
-Edit `backend/.env` to configure your environment:
+Edit `backend/.env` to configure your environment (see `.env.example` for all supported keys):
 ```env
-# Server Port (Default: 8000)
+# Server Bind Host & Port (Defaults: 0.0.0.0 and 8000)
+PORTAL_HOST=0.0.0.0
 PORTAL_PORT=8000
 
-# SQLite Database File Path
+# SQLite Database & Catalogue Paths (relative to backend/ or absolute path on RHEL)
 PORTAL_DB_PATH=portal.db
+CATALOGUE_PATH=automations.json
 
-# GitHub Actions Integration (Optional - leave blank for simulated demo mode)
+# GitHub Actions Integration (Leave GITHUB_TOKEN blank or set FORCE_MOCK_MODE=true for simulation)
 GITHUB_TOKEN=ghp_yourPersonalAccessTokenHere
+GITHUB_ORG=your-organization
 GITHUB_REPO=your-organization/your-ansible-repo
+GITHUB_API_BASE_URL=https://api.github.com
+GITHUB_WEB_BASE_URL=https://github.com
+GITHUB_DEFAULT_BRANCH=main
+GITHUB_BRANCH_OVERRIDE=
+GITHUB_TIMEOUT_SECONDS=15.0
+GITHUB_SYNC_TIMEOUT_SECONDS=10.0
+FORCE_MOCK_MODE=false
 
-# Application Security
+# Application Security & Role Defaults
 PORTAL_SECRET_KEY=generate_a_secure_random_string_here
-
-# Single Designated Approver Identity (Must match user role in users table)
 DESIGNATED_APPROVER=approver_user
+DEFAULT_PORTAL_USER=engineer_user
 
 # Allowed CORS Origins (comma-separated URLs)
 CORS_ORIGINS=http://localhost:5173,http://localhost:8000,http://your-server-ip:5173

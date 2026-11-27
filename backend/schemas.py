@@ -1,13 +1,11 @@
 import json
-import os
 from typing import Optional, Any
 from pydantic import BaseModel, Field
-
-CATALOGUE_PATH = os.path.join(os.path.dirname(__file__), "automations.json")
+from config import settings
 
 
 def load_catalogue() -> list[dict]:
-    with open(CATALOGUE_PATH, "r", encoding="utf-8") as f:
+    with open(settings.resolved_catalogue_path, "r", encoding="utf-8") as f:
         data = json.load(f)
     return data.get("automations", [])
 

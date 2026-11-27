@@ -1,5 +1,6 @@
 from fastapi import Header, HTTPException
 from typing import Optional
+from config import settings
 from database import get_db
 from schemas import UserOut
 
@@ -13,7 +14,7 @@ def get_current_user(
         username = authorization.replace("Bearer ", "").strip()
 
     if not username:
-        username = "engineer_user"  # Safe default for local MVP dev
+        username = settings.default_portal_user  # Safe default for local MVP dev
 
     conn = get_db()
     cursor = conn.cursor()

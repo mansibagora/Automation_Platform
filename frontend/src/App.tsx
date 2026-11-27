@@ -6,9 +6,11 @@ import { Catalogue } from './pages/Catalogue';
 import { Approvals } from './pages/Approvals';
 import { Executions } from './pages/Executions';
 
+const DEFAULT_USER = import.meta.env.VITE_DEFAULT_USER || 'engineer_user';
+
 export default function App() {
   const [currentUser, setCurrentUser] = useState<string>(
-    localStorage.getItem('portal_user') || 'engineer_user'
+    localStorage.getItem('portal_user') || DEFAULT_USER
   );
 
   const handleUserChange = (user: string) => {
@@ -19,7 +21,7 @@ export default function App() {
 
   useEffect(() => {
     const handleStorage = () => {
-      setCurrentUser(localStorage.getItem('portal_user') || 'engineer_user');
+      setCurrentUser(localStorage.getItem('portal_user') || DEFAULT_USER);
     };
     window.addEventListener('portal_user_changed', handleStorage);
     return () => window.removeEventListener('portal_user_changed', handleStorage);
