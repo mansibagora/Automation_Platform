@@ -1,11 +1,176 @@
+import asyncio
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from typing import Optional
 import httpx
 from config import settings
 from database import get_db, log_audit
+from schemas import get_automation_by_id, load_catalogue
 
 logger = logging.getLogger("github_service")
+
+
+def _github_headers() -> dict[str, str]:
+    return {
+        "Authorization": f"Bearer {settings.github_token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": settings.github_api_version,
+    }
+
+
+def _parse_gh_timestamp(ts: Optional[str]) -> Optional[datetime]:
+    if not ts:
+        return None
+    try:
+        return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+async def _find_dispatched_run(
+    client: httpx.AsyncClient,
+    target_repo: str,
+    workflow_file: str,
+    git_ref: str,
+    dispatch_started_at: datetime,
+    attempts: int = 1,
+    delay_seconds: float = 0.0,
+) -> tuple[Optional[str], Optional[str]]:
+    runs_url = (
+        f"{settings.resolved_github_api_base}/repos/{target_repo}"
+        f"/actions/workflows/{workflow_file}/runs"
+    )
+    params = {"event": "workflow_dispatch", "branch": git_ref, "per_page": 5}
+    cutoff = dispatch_started_at - timedelta(seconds=10)
+
+    for attempt in range(max(1, attempts)):
+        if attempt > 0 and delay_seconds > 0:
+            await asyncio.sleep(delay_seconds)
+        resp = await client.get(runs_url, headers=_github_headers(), params=params)
+        if resp.status_code != 200:
+            continue
+        runs = resp.json().get("workflow_runs", [])
+        for run in runs:
+            created = _parse_gh_timestamp(run.get("created_at"))
+            if created and created >= cutoff:
+                run_id = str(run.get("id"))
+                run_url = run.get("html_url") or (
+                    f"{settings.resolved_github_web_base}/{target_repo}/actions/runs/{run_id}"
+                )
+                return run_id, run_url
+    return None, None
+
+
+async def _fetch_run_log_summary(
+    client: httpx.AsyncClient,
+    target_repo: str,
+    run_id: str,
+    gh_status: Optional[str],
+    conclusion: Optional[str],
+    run_url: Optional[str],
+) -> str:
+    lines = [
+        f"GitHub Run ID: {run_id}",
+        f"Status: {gh_status or 'unknown'} | Conclusion: {conclusion or 'pending'}",
+    ]
+    if run_url:
+        lines.append(f"URL: {run_url}")
+
+    jobs_url = f"{settings.resolved_github_api_base}/repos/{target_repo}/actions/runs/{run_id}/jobs"
+    try:
+        jobs_resp = await client.get(jobs_url, headers=_github_headers())
+        if jobs_resp.status_code == 200:
+            jobs = jobs_resp.json().get("jobs", [])
+            if jobs:
+                lines.append("--- Jobs ---")
+                for job in jobs:
+                    j_name = job.get("name", "job")
+                    j_status = job.get("status", "unknown")
+                    j_concl = job.get("conclusion") or "pending"
+                    lines.append(f"- {j_name}: {j_status} ({j_concl})")
+                    for step in job.get("steps", []):
+                        if step.get("conclusion") not in (None, "success", "skipped"):
+                            lines.append(
+                                f"  * Step '{step.get('name')}' -> {step.get('conclusion')}"
+                            )
+    except Exception as exc:
+        lines.append(f"(Could not fetch job details: {exc})")
+
+    return "\n".join(lines)
+
+
+async def check_github_connectivity() -> dict:
+    """Safe, read-only check of GitHub token, repository access, and workflow existence."""
+    target_repo = settings.resolved_github_repo
+    if settings.force_mock_mode or not settings.github_token or not target_repo:
+        return {
+            "mode": "MOCK",
+            "token_configured": bool(settings.github_token),
+            "repo": target_repo,
+            "repo_accessible": False,
+            "workflows_verified": False,
+            "missing_workflows": [],
+            "message": "Running in MOCK mode (FORCE_MOCK_MODE=true or missing GITHUB_TOKEN/GITHUB_REPO).",
+        }
+
+    repo_url = f"{settings.resolved_github_api_base}/repos/{target_repo}"
+    wf_url = f"{settings.resolved_github_api_base}/repos/{target_repo}/actions/workflows?per_page=100"
+    try:
+        async with httpx.AsyncClient(timeout=settings.github_timeout_seconds) as client:
+            repo_resp = await client.get(repo_url, headers=_github_headers())
+            if repo_resp.status_code != 200:
+                return {
+                    "mode": "REAL",
+                    "token_configured": True,
+                    "repo": target_repo,
+                    "repo_accessible": False,
+                    "workflows_verified": False,
+                    "missing_workflows": [],
+                    "error": f"GitHub repo check returned {repo_resp.status_code}: {repo_resp.text}",
+                }
+
+            wf_resp = await client.get(wf_url, headers=_github_headers())
+            if wf_resp.status_code != 200:
+                return {
+                    "mode": "REAL",
+                    "token_configured": True,
+                    "repo": target_repo,
+                    "repo_accessible": True,
+                    "workflows_verified": False,
+                    "missing_workflows": [],
+                    "error": f"GitHub workflows check returned {wf_resp.status_code}: {wf_resp.text}",
+                }
+
+            gh_workflows = {
+                wf.get("path", "").split("/")[-1]: wf.get("state")
+                for wf in wf_resp.json().get("workflows", [])
+            }
+            catalogue = load_catalogue()
+            missing = [
+                item["workflow_file"]
+                for item in catalogue
+                if item.get("enabled", True) and item["workflow_file"] not in gh_workflows
+            ]
+            return {
+                "mode": "REAL",
+                "token_configured": True,
+                "repo": target_repo,
+                "repo_accessible": True,
+                "workflows_verified": len(missing) == 0,
+                "github_workflows_count": len(gh_workflows),
+                "missing_workflows": missing,
+            }
+    except Exception as exc:
+        return {
+            "mode": "REAL",
+            "token_configured": True,
+            "repo": target_repo,
+            "repo_accessible": False,
+            "workflows_verified": False,
+            "missing_workflows": [],
+            "error": str(exc),
+        }
 
 
 async def dispatch_workflow(
@@ -16,7 +181,7 @@ async def dispatch_workflow(
     operator: str
 ) -> dict:
     """
-    Triggers GitHub Actions workflow via repository dispatch with fixed action and parameters.
+    Triggers GitHub Actions workflow via workflow_dispatch with fixed action and mapped parameters.
     Returns: { "execution_id": str, "status": str, "github_run_id": str | None, "github_run_url": str | None, "error": str | None }
     """
     exec_id = f"exec-{uuid.uuid4().hex[:8]}"
@@ -27,21 +192,27 @@ async def dispatch_workflow(
 
     # 1. Prepare exact inputs mapped according to automation definition
     # Strictly enforce fixed action so user input cannot override it
-    inputs = {
-        "sid": sid,
-        "action": fixed_action,
-        "request_id": request_id,
-        "dispatched_by": operator,
-    }
-
+    inputs: dict[str, str] = {}
     mapping = automation.get("github_input_mapping", {})
-    for param_key, mapped_name in mapping.items():
-        if param_key == "action":
-            inputs[mapped_name] = fixed_action
-        elif param_key == "sid":
-            inputs[mapped_name] = sid
-        elif param_key in parameters and parameters[param_key] is not None:
-            inputs[mapped_name] = str(parameters[param_key])
+    if mapping:
+        for param_key, mapped_name in mapping.items():
+            if param_key == "action":
+                inputs[mapped_name] = fixed_action
+            elif param_key == "sid":
+                inputs[mapped_name] = sid
+            elif param_key == "request_id":
+                inputs[mapped_name] = request_id
+            elif param_key == "dispatched_by":
+                inputs[mapped_name] = operator
+            elif param_key in parameters and parameters[param_key] is not None and str(parameters[param_key]).strip():
+                inputs[mapped_name] = str(parameters[param_key])
+    else:
+        inputs["sid"] = sid
+        inputs["action"] = fixed_action
+
+    if settings.github_send_portal_metadata_inputs:
+        inputs.setdefault("request_id", request_id)
+        inputs.setdefault("dispatched_by", operator)
 
     now_iso = datetime.now(timezone.utc).isoformat()
 
@@ -75,11 +246,6 @@ async def dispatch_workflow(
 
     # 3. Real GitHub API Call
     url = f"{settings.resolved_github_api_base}/repos/{target_repo}/actions/workflows/{workflow_file}/dispatches"
-    headers = {
-        "Authorization": f"Bearer {settings.github_token}",
-        "Accept": "application/vnd.github.v3+json",
-        "X-GitHub-Api-Version": settings.github_api_version,
-    }
     body = {
         "ref": git_ref,
         "inputs": inputs,
@@ -87,31 +253,33 @@ async def dispatch_workflow(
 
     try:
         async with httpx.AsyncClient(timeout=settings.github_timeout_seconds) as client:
-            resp = await client.post(url, json=body, headers=headers)
+            dispatch_started_at = datetime.now(timezone.utc)
+            resp = await client.post(url, json=body, headers=_github_headers())
 
             if resp.status_code == 204:
-                # Dispatched successfully. Next, query runs list to find the matching run
-                run_id = None
-                run_url = None
+                # Dispatched successfully. Poll runs list to capture the newly created run ID.
+                run_id, run_url = await _find_dispatched_run(
+                    client=client,
+                    target_repo=target_repo,
+                    workflow_file=workflow_file,
+                    git_ref=git_ref,
+                    dispatch_started_at=dispatch_started_at,
+                    attempts=settings.github_run_lookup_attempts,
+                    delay_seconds=settings.github_run_lookup_delay_seconds,
+                )
 
-                # Safely attempt to fetch the recent run
-                runs_url = f"{settings.resolved_github_api_base}/repos/{target_repo}/actions/workflows/{workflow_file}/runs?per_page=1"
-                runs_resp = await client.get(runs_url, headers=headers)
-                if runs_resp.status_code == 200:
-                    runs_data = runs_resp.json().get("workflow_runs", [])
-                    if runs_data:
-                        run_id = str(runs_data[0].get("id"))
-                        run_url = runs_data[0].get("html_url")
-
-                if not run_url and run_id:
-                    run_url = f"{settings.resolved_github_web_base}/{target_repo}/actions/runs/{run_id}"
+                log_summary = (
+                    f"Workflow '{workflow_file}' dispatched to {target_repo}@{git_ref}.\n"
+                    f"Inputs: {inputs}\n"
+                    f"GitHub Run ID: {run_id or 'Pending indexing (will resolve on next sync)'}"
+                )
 
                 conn = get_db()
                 cursor = conn.cursor()
                 cursor.execute(
                     """INSERT INTO executions (id, request_id, automation_id, workflow_file, git_ref, status, github_run_id, github_run_url, dispatched_at, log_summary)
                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (exec_id, request_id, automation["id"], workflow_file, git_ref, "QUEUED", run_id, run_url, now_iso, "Workflow dispatched successfully via GitHub REST API")
+                    (exec_id, request_id, automation["id"], workflow_file, git_ref, "QUEUED", run_id, run_url, now_iso, log_summary)
                 )
                 conn.commit()
                 conn.close()
@@ -172,7 +340,7 @@ async def dispatch_workflow(
 
 async def sync_execution_status(execution_id: str, operator: str) -> dict:
     """
-    Syncs execution status with GitHub Actions Run API.
+    Syncs execution status and job summary with GitHub Actions Run API.
     """
     conn = get_db()
     cursor = conn.cursor()
@@ -185,8 +353,9 @@ async def sync_execution_status(execution_id: str, operator: str) -> dict:
     req_id = row["request_id"]
     curr_status = row["status"]
     run_id = row["github_run_id"]
-
-    target_repo = settings.resolved_github_repo
+    run_url = row["github_run_url"]
+    auto = get_automation_by_id(row["automation_id"])
+    target_repo = (auto.get("github_repo") if auto else None) or settings.resolved_github_repo
 
     # If mock run, transition sensibly for simulation: QUEUED -> RUNNING -> COMPLETED
     if settings.force_mock_mode or not settings.github_token or not target_repo or (run_id and "mock" in run_id):
@@ -202,43 +371,59 @@ async def sync_execution_status(execution_id: str, operator: str) -> dict:
         log_audit(req_id, operator, "EXECUTION_STATUS_SYNCED", f"Mock updated to {new_status}")
         return {"status": new_status, "github_run_id": run_id}
 
-    # Query real GitHub API
-    if not run_id:
-        conn.close()
-        return {"status": curr_status, "message": "No GitHub Run ID associated to sync"}
-
-    url = f"{settings.resolved_github_api_base}/repos/{target_repo}/actions/runs/{run_id}"
-    headers = {
-        "Authorization": f"Bearer {settings.github_token}",
-        "Accept": "application/vnd.github.v3+json",
-        "X-GitHub-Api-Version": settings.github_api_version,
-    }
-
     try:
         async with httpx.AsyncClient(timeout=settings.github_sync_timeout_seconds) as client:
-            resp = await client.get(url, headers=headers)
+            if not run_id:
+                dispatched_dt = _parse_gh_timestamp(row["dispatched_at"]) or datetime.now(timezone.utc)
+                run_id, resolved_url = await _find_dispatched_run(
+                    client=client,
+                    target_repo=target_repo,
+                    workflow_file=row["workflow_file"],
+                    git_ref=row["git_ref"],
+                    dispatch_started_at=dispatched_dt,
+                    attempts=1,
+                )
+                if not run_id:
+                    conn.close()
+                    return {"status": curr_status, "message": "GitHub Run ID still indexing; retry shortly"}
+                run_url = resolved_url or run_url
+                cursor.execute(
+                    "UPDATE executions SET github_run_id = ?, github_run_url = ? WHERE id = ?",
+                    (run_id, run_url, execution_id),
+                )
+
+            url = f"{settings.resolved_github_api_base}/repos/{target_repo}/actions/runs/{run_id}"
+            resp = await client.get(url, headers=_github_headers())
             if resp.status_code == 200:
                 data = resp.json()
                 gh_status = data.get("status")  # queued, in_progress, completed
-                conclusion = data.get("conclusion")  # success, failure, cancelled
+                conclusion = data.get("conclusion")  # success, failure, cancelled, etc.
+                run_url = data.get("html_url") or run_url
 
-                new_status = "RUNNING"
                 if gh_status == "queued":
                     new_status = "QUEUED"
                 elif gh_status == "in_progress":
                     new_status = "RUNNING"
                 elif gh_status == "completed":
-                    if conclusion == "success":
-                        new_status = "COMPLETED"
-                    elif conclusion in ("failure", "cancelled", "timed_out"):
-                        new_status = "FAILED"
-                    else:
-                        new_status = "COMPLETED"
+                    new_status = "COMPLETED" if conclusion == "success" else "FAILED"
+                else:
+                    new_status = "RUNNING"
+
+                log_summary = await _fetch_run_log_summary(
+                    client=client,
+                    target_repo=target_repo,
+                    run_id=run_id,
+                    gh_status=gh_status,
+                    conclusion=conclusion,
+                    run_url=run_url,
+                )
 
                 now_iso = datetime.now(timezone.utc).isoformat()
                 cursor.execute(
-                    "UPDATE executions SET status = ?, completed_at = ? WHERE id = ?",
-                    (new_status, now_iso if new_status in ("COMPLETED", "FAILED") else None, execution_id)
+                    """UPDATE executions
+                       SET status = ?, github_run_url = ?, completed_at = ?, log_summary = ?
+                       WHERE id = ?""",
+                    (new_status, run_url, now_iso if new_status in ("COMPLETED", "FAILED") else None, log_summary, execution_id)
                 )
                 cursor.execute("UPDATE automation_requests SET status = ? WHERE id = ?", (new_status, req_id))
                 conn.commit()

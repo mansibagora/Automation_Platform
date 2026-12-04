@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     github_timeout_seconds: float = 15.0
     github_sync_timeout_seconds: float = 10.0
     force_mock_mode: bool = False
+    github_run_lookup_attempts: int = 4
+    github_run_lookup_delay_seconds: float = 1.5
+    github_send_portal_metadata_inputs: bool = False
 
     portal_secret_key: str = "portal-dev-secret-key"
     session_ttl_minutes: int = 480

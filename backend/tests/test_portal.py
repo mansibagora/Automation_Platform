@@ -296,3 +296,148 @@ async def test_login_forced_password_change_logout_and_user_management(client):
 
     revoked_me = await client.get("/api/v1/auth/me", headers=user_hdrs)
     assert revoked_me.status_code == 401
+
+
+# 6. Real GitHub Dispatch, Sync & Connectivity Health Tests (Mocked HTTPX Transport)
+@pytest.mark.anyio
+async def test_github_health_endpoint_permissions_and_mock_mode(client):
+    req_health = await client.get("/api/v1/github/health", headers=auth_headers("engineer_user"))
+    assert req_health.status_code == 403
+
+    admin_health = await client.get("/api/v1/github/health", headers=auth_headers("admin_user"))
+    assert admin_health.status_code == 200
+    assert admin_health.json()["mode"] == "MOCK"
+
+
+@pytest.mark.anyio
+async def test_real_github_dispatch_and_sync_with_mock_transport(client, monkeypatch):
+    import json as json_lib
+    import httpx
+    import github_service
+    from config import settings
+
+    monkeypatch.setattr(settings, "github_token", "ghp_test_token")
+    monkeypatch.setattr(settings, "github_repo", "test-org/test-ansible-repo")
+    monkeypatch.setattr(settings, "force_mock_mode", False)
+    monkeypatch.setattr(settings, "github_run_lookup_attempts", 1)
+    monkeypatch.setattr(settings, "github_run_lookup_delay_seconds", 0.0)
+
+    captured_dispatch_payloads = []
+    now_iso = "2099-01-01T00:00:00Z"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if request.method == "POST" and url.endswith("/dispatches"):
+            captured_dispatch_payloads.append(json_lib.loads(request.content.decode("utf-8")))
+            return httpx.Response(204)
+        if request.method == "GET" and "/actions/workflows/" in url and "/runs" in url:
+            return httpx.Response(200, json={
+                "workflow_runs": [{
+                    "id": 987654321,
+                    "html_url": "https://github.com/test-org/test-ansible-repo/actions/runs/987654321",
+                    "created_at": now_iso,
+                }]
+            })
+        if request.method == "GET" and url.endswith("/actions/runs/987654321"):
+            return httpx.Response(200, json={
+                "id": 987654321,
+                "status": "completed",
+                "conclusion": "success",
+                "html_url": "https://github.com/test-org/test-ansible-repo/actions/runs/987654321",
+            })
+        if request.method == "GET" and url.endswith("/actions/runs/987654321/jobs"):
+            return httpx.Response(200, json={
+                "jobs": [{
+                    "name": "run-ansible",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "steps": [{"name": "Execute playbook", "conclusion": "success"}],
+                }]
+            })
+        return httpx.Response(404, json={"message": "Not found"})
+
+    transport = httpx.MockTransport(handler)
+    orig_async_client = httpx.AsyncClient
+
+    def patched_client(*args, **kwargs):
+        kwargs["transport"] = transport
+        return orig_async_client(*args, **kwargs)
+
+    monkeypatch.setattr(github_service.httpx, "AsyncClient", patched_client)
+
+    sub = await client.post("/api/v1/requests", json={
+        "automation_id": "hana-linux-start",
+        "sid": "HDB",
+        "parameters": {"instance_number": "00", "action": "STOP"}
+    }, headers=auth_headers("engineer_user"))
+    assert sub.status_code == 200
+    req_id = sub.json()["id"]
+
+    appr_headers = auth_headers("approver_user")
+    appr = await client.post(f"/api/v1/requests/{req_id}/approve", headers=appr_headers)
+    assert appr.status_code == 200
+    assert appr.json()["status"] == "RUNNING"
+
+    # Verify exact mapped inputs and enforced fixed action (START, not STOP)
+    assert len(captured_dispatch_payloads) == 1
+    sent = captured_dispatch_payloads[0]
+    assert sent["ref"] == "main"
+    assert sent["inputs"] == {"sid": "HDB", "action": "START", "instance_number": "00"}
+
+    execs = await client.get("/api/v1/executions", headers=appr_headers)
+    matching = [e for e in execs.json() if e["request_id"] == req_id]
+    assert len(matching) == 1
+    exec_id = matching[0]["id"]
+    assert matching[0]["github_run_id"] == "987654321"
+    assert matching[0]["github_run_url"] == "https://github.com/test-org/test-ansible-repo/actions/runs/987654321"
+
+    sync_resp = await client.post(f"/api/v1/executions/{exec_id}/sync", headers=appr_headers)
+    assert sync_resp.status_code == 200
+    assert sync_resp.json()["status"] == "COMPLETED"
+    assert sync_resp.json()["conclusion"] == "success"
+
+    execs_after = await client.get("/api/v1/executions", headers=appr_headers)
+    updated = [e for e in execs_after.json() if e["id"] == exec_id][0]
+    assert updated["status"] == "COMPLETED"
+    assert "run-ansible: completed (success)" in updated["log_summary"]
+
+
+@pytest.mark.anyio
+async def test_real_github_dispatch_422_marks_failed(client, monkeypatch):
+    import httpx
+    import github_service
+    from config import settings
+
+    monkeypatch.setattr(settings, "github_token", "ghp_test_token")
+    monkeypatch.setattr(settings, "github_repo", "test-org/test-ansible-repo")
+    monkeypatch.setattr(settings, "force_mock_mode", False)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(422, json={"message": "Unexpected inputs provided: ['extra']"})
+
+    transport = httpx.MockTransport(handler)
+    orig_async_client = httpx.AsyncClient
+
+    def patched_client(*args, **kwargs):
+        kwargs["transport"] = transport
+        return orig_async_client(*args, **kwargs)
+
+    monkeypatch.setattr(github_service.httpx, "AsyncClient", patched_client)
+
+    sub = await client.post("/api/v1/requests", json={
+        "automation_id": "oracle-linux-start",
+        "sid": "ORCL",
+        "parameters": {}
+    }, headers=auth_headers("engineer_user"))
+    req_id = sub.json()["id"]
+
+    appr_headers = auth_headers("approver_user")
+    appr = await client.post(f"/api/v1/requests/{req_id}/approve", headers=appr_headers)
+    assert appr.status_code == 200
+    assert appr.json()["status"] == "FAILED"
+
+    execs = await client.get("/api/v1/executions", headers=appr_headers)
+    matching = [e for e in execs.json() if e["request_id"] == req_id]
+    assert len(matching) == 1
+    assert matching[0]["status"] == "FAILED"
+    assert "422" in matching[0]["log_summary"]

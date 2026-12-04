@@ -22,7 +22,7 @@ from auth import (
     get_current_user, get_active_user, require_admin,
     create_session_token, revoke_session_token, revoke_user_sessions, extract_bearer_token
 )
-from github_service import dispatch_workflow, sync_execution_status
+from github_service import dispatch_workflow, sync_execution_status, check_github_connectivity
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("portal_main")
@@ -58,6 +58,11 @@ app.add_middleware(
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "lightweight-automation-portal"}
+
+
+@app.get("/api/v1/github/health")
+async def github_health(admin: UserOut = Depends(require_admin)):
+    return await check_github_connectivity()
 
 
 # --- 2. Auth & Session Endpoints ---

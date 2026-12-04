@@ -25,6 +25,22 @@ export const Executions: React.FC = () => {
     fetchExecutions();
   }, []);
 
+  useEffect(() => {
+    const activeExecs = executions.filter(
+      (e) => e.status === 'QUEUED' || e.status === 'RUNNING'
+    );
+    if (activeExecs.length === 0) return;
+
+    const timer = setInterval(async () => {
+      await Promise.allSettled(
+        activeExecs.map((e) => api.post(`/api/v1/executions/${e.id}/sync`))
+      );
+      fetchExecutions();
+    }, 10000);
+
+    return () => clearInterval(timer);
+  }, [executions]);
+
   const handleSync = async (execId: string) => {
     setSyncingId(execId);
     try {
