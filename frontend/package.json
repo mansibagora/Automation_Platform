@@ -26,7 +26,7 @@
     "autoprefixer": "^10.4.20",
     "oxlint": "~1.0.0",
     "postcss": "^8.4.47",
-    "typescript": "~7.0.2",
+    "typescript": "^5.4.5",
     "vite": "^4.5.5"
   },
   "overrides": {
