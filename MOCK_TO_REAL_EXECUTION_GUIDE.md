@@ -20,7 +20,7 @@ Follow the step-by-step instructions below to connect the portal to a real GitHu
    - **Organization account:** Open your Organization → **Settings** → **Developer settings** (left sidebar, bottom) → **GitHub Apps** → **New GitHub App**.
 3. Fill in the **Register new GitHub App** form:
    - **GitHub App name:** `Infra-Automation-Portal` *(must be globally unique on GitHub; add your org/team suffix if taken)*.
-   - **Homepage URL:** `http://localhost:5173` *(or your portal's internal URL)*.
+   - **Homepage URL:** `http://localhost:8001` *(or your portal's internal URL)*.
    - **Webhook:** Uncheck **Active** *(not required — the portal polls GitHub Actions status directly)*.
 4. Scroll to **Permissions** → **Repository permissions** and set **only** these three:
    - **Actions:** `Read and write` *(required to trigger `workflow_dispatch` and read run/job status)*
@@ -149,23 +149,49 @@ Because workflow triggering is currently scoped to **one** workflow (`GITHUB_ALL
 
 ---
 
-## Step 5: Configure `backend/.env` & Verify Connectivity *(Client Terminal)*
+## Step 5: Configure `frontend/.env` & `backend/.env` and Verify Connectivity *(Client Terminal)*
 
-1. Open `backend/.env` and set your GitHub App values:
+Only **two** `.env` files are read by the running application (the root `.env.example` is only a reference template):
+- **`frontend/.env`** (read by `frontend/vite.config.ts`)
+- **`backend/.env`** (read by `backend/config.py`)
+
+1. Ensure **`frontend/.env`** is configured to host the frontend on port `8001` and proxy API calls to the backend on port `8000`:
    ```env
+   VITE_PORT=8001
+   VITE_API_PROXY_TARGET=http://127.0.0.1:8000
+   VITE_API_BASE_URL=
+   VITE_DEFAULT_USER=engineer_user
+   ```
+
+2. Open **`backend/.env`** and set your client GitHub App, repository, branch, and CORS values:
+   ```env
+   PORTAL_HOST=0.0.0.0
+   PORTAL_PORT=8000
+   PORTAL_DB_PATH=portal.db
+   CATALOGUE_PATH=automations.json
+
+   # GitHub App & Repository Configuration
    GITHUB_APP_ID=123456
    GITHUB_INSTALLATION_ID=87654321
    GITHUB_PRIVATE_KEY_PATH=github-app.private-key.pem
-   GITHUB_ALLOWED_WORKFLOW=connectivity_test.yml
    GITHUB_ORG=your-github-owner-or-org
    GITHUB_REPO=your-ansible-repo-name
+   GITHUB_DEFAULT_BRANCH=main
+   GITHUB_BRANCH_OVERRIDE=
+   GITHUB_ALLOWED_WORKFLOW=connectivity_test.yml
+   FORCE_MOCK_MODE=false
+
+   # GitHub Enterprise Server (keep defaults for github.com)
    GITHUB_API_BASE_URL=https://api.github.com
    GITHUB_WEB_BASE_URL=https://github.com
-   GITHUB_DEFAULT_BRANCH=main
-   FORCE_MOCK_MODE=false
+
+   # Security & Roles
+   PORTAL_SECRET_KEY=replace-with-a-secure-random-string
+   DESIGNATED_APPROVER=approver_user
+   CORS_ORIGINS=http://localhost:8001,http://127.0.0.1:8001
    ```
-   - *(Using Option B? Set `GITHUB_ALLOWED_WORKFLOW=hana_start.yml` instead.)*
-   - *(Optional: if your workflow expects `request_id` and `dispatched_by` inputs, add `GITHUB_SEND_PORTAL_METADATA_INPUTS=true`.)*
+   - *(Using Option B? Set `GITHUB_ALLOWED_WORKFLOW=hana_start.yml` instead. Leave `GITHUB_ALLOWED_WORKFLOW=` empty to allow all enabled workflows in `backend/automations.json`.)*
+   - *(If your workflow expects `request_id` and `dispatched_by` inputs, add `GITHUB_SEND_PORTAL_METADATA_INPUTS=true`.)*
 
 2. Start or restart the backend:
    - **Local / Dev terminal:**
@@ -212,7 +238,7 @@ Because workflow triggering is currently scoped to **one** workflow (`GITHUB_ALL
 
 ## Step 6: Client-Side Testing *(Portal UI)*
 
-1. Open the portal in your browser (e.g. `http://localhost:5173`).
+1. Open the portal in your browser at `http://localhost:8001`.
 2. **Submit Request:**
    - Sign in as a **requester** (or `admin`).
    - Go to **Catalogue** → select **Connectivity Test (Safe)** (or **HANA Start**).
