@@ -18,6 +18,9 @@ dist-ssr/
 # Environment
 .env.local
 .env.*.local
+backend/.env
+*.pem
+*.key
 
 # OS
 .DS_Store

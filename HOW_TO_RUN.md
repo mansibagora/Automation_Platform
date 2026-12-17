@@ -130,13 +130,16 @@ API Documentation (Swagger) is available at:
 - **Default (Demo / Simulation Mode):**  
   Works out-of-the-box with **zero configuration**. You can test requests, approvals, and simulated executions immediately.
 
-- **To Connect to Real GitHub Actions Workflows:**  
-  Open `backend/.env` and enter your GitHub details:
+- **To Connect to Real GitHub Actions Workflows (GitHub App):**  
+  Open `backend/.env` and enter your GitHub App details (see `MOCK_TO_REAL_EXECUTION_GUIDE.md` for step-by-step setup):
   ```env
-  GITHUB_TOKEN=ghp_yourPersonalAccessTokenHere
+  GITHUB_APP_ID=123456
+  GITHUB_INSTALLATION_ID=87654321
+  GITHUB_PRIVATE_KEY_PATH=github-app.private-key.pem
+  GITHUB_ALLOWED_WORKFLOW=hana_start.yml
   GITHUB_REPO=your-username/your-ansible-repo
   ```
-  Restart the backend terminal (`CTRL+C`, then `uvicorn main:app --host 0.0.0.0 --port 8000`). Now, approving a request triggers a real GitHub Actions workflow!
+  Restart the backend terminal (`CTRL+C`, then `uvicorn main:app --host 0.0.0.0 --port 8000`). Now, approving a request for the scoped workflow triggers a real GitHub Actions workflow using auto-generated GitHub App installation access tokens!
 
 ---
 

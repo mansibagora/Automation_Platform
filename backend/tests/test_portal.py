@@ -298,7 +298,24 @@ async def test_login_forced_password_change_logout_and_user_management(client):
     assert revoked_me.status_code == 401
 
 
-# 6. Real GitHub Dispatch, Sync & Connectivity Health Tests (Mocked HTTPX Transport)
+# 6. Real GitHub App Auth, Dispatch, Sync & Connectivity Health Tests (Mocked HTTPX Transport)
+def _generate_test_rsa_private_key() -> tuple[str, str]:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem_private = private_key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode("utf-8")
+    pem_public = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    ).decode("utf-8")
+    return pem_private, pem_public
+
+
 @pytest.mark.anyio
 async def test_github_health_endpoint_permissions_and_mock_mode(client):
     req_health = await client.get("/api/v1/github/health", headers=auth_headers("engineer_user"))
@@ -306,27 +323,56 @@ async def test_github_health_endpoint_permissions_and_mock_mode(client):
 
     admin_health = await client.get("/api/v1/github/health", headers=auth_headers("admin_user"))
     assert admin_health.status_code == 200
-    assert admin_health.json()["mode"] == "MOCK"
+    body = admin_health.json()
+    assert body["mode"] == "MOCK"
+    assert body["github_app_configured"] is False
+    assert body["allowed_workflow"] == "hana_start.yml"
 
 
 @pytest.mark.anyio
 async def test_real_github_dispatch_and_sync_with_mock_transport(client, monkeypatch):
     import json as json_lib
     import httpx
+    import jwt
     import github_service
     from config import settings
 
-    monkeypatch.setattr(settings, "github_token", "ghp_test_token")
+    pem_private, pem_public = _generate_test_rsa_private_key()
+    github_service.clear_github_token_cache()
+
+    monkeypatch.setattr(settings, "github_app_id", "123456")
+    monkeypatch.setattr(settings, "github_installation_id", "7890123")
+    monkeypatch.setattr(settings, "github_private_key", pem_private)
     monkeypatch.setattr(settings, "github_repo", "test-org/test-ansible-repo")
+    monkeypatch.setattr(settings, "github_allowed_workflow", "hana_start.yml")
     monkeypatch.setattr(settings, "force_mock_mode", False)
     monkeypatch.setattr(settings, "github_run_lookup_attempts", 1)
     monkeypatch.setattr(settings, "github_run_lookup_delay_seconds", 0.0)
 
     captured_dispatch_payloads = []
+    token_exchange_calls = 0
+    verified_jwt_claims = {}
     now_iso = "2099-01-01T00:00:00Z"
+    installation_token = "ghs_test_installation_token"
 
     def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal token_exchange_calls
         url = str(request.url)
+        auth_header = request.headers.get("Authorization", "")
+
+        if request.method == "POST" and url.endswith("/app/installations/7890123/access_tokens"):
+            token_exchange_calls += 1
+            assert auth_header.startswith("Bearer ")
+            raw_jwt = auth_header.split(" ", 1)[1]
+            decoded = jwt.decode(raw_jwt, pem_public, algorithms=["RS256"])
+            verified_jwt_claims.update(decoded)
+            return httpx.Response(201, json={
+                "token": installation_token,
+                "expires_at": "2099-01-01T01:00:00Z",
+            })
+
+        assert auth_header == f"Bearer {installation_token}"
+
         if request.method == "POST" and url.endswith("/dispatches"):
             captured_dispatch_payloads.append(json_lib.loads(request.content.decode("utf-8")))
             return httpx.Response(204)
@@ -378,6 +424,11 @@ async def test_real_github_dispatch_and_sync_with_mock_transport(client, monkeyp
     assert appr.status_code == 200
     assert appr.json()["status"] == "RUNNING"
 
+    # Verify JWT claims & installation token caching
+    assert token_exchange_calls == 1
+    assert verified_jwt_claims["iss"] == "123456"
+    assert verified_jwt_claims["exp"] > verified_jwt_claims["iat"]
+
     # Verify exact mapped inputs and enforced fixed action (START, not STOP)
     assert len(captured_dispatch_payloads) == 1
     sent = captured_dispatch_payloads[0]
@@ -395,6 +446,8 @@ async def test_real_github_dispatch_and_sync_with_mock_transport(client, monkeyp
     assert sync_resp.status_code == 200
     assert sync_resp.json()["status"] == "COMPLETED"
     assert sync_resp.json()["conclusion"] == "success"
+    # Cached token should be reused without a second /access_tokens call
+    assert token_exchange_calls == 1
 
     execs_after = await client.get("/api/v1/executions", headers=appr_headers)
     updated = [e for e in execs_after.json() if e["id"] == exec_id][0]
@@ -408,11 +461,22 @@ async def test_real_github_dispatch_422_marks_failed(client, monkeypatch):
     import github_service
     from config import settings
 
-    monkeypatch.setattr(settings, "github_token", "ghp_test_token")
+    pem_private, _ = _generate_test_rsa_private_key()
+    github_service.clear_github_token_cache()
+
+    monkeypatch.setattr(settings, "github_app_id", "123456")
+    monkeypatch.setattr(settings, "github_installation_id", "7890123")
+    monkeypatch.setattr(settings, "github_private_key", pem_private)
     monkeypatch.setattr(settings, "github_repo", "test-org/test-ansible-repo")
+    monkeypatch.setattr(settings, "github_allowed_workflow", "hana_start.yml")
     monkeypatch.setattr(settings, "force_mock_mode", False)
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and str(request.url).endswith("/access_tokens"):
+            return httpx.Response(201, json={
+                "token": "ghs_test_token_422",
+                "expires_at": "2099-01-01T01:00:00Z",
+            })
         return httpx.Response(422, json={"message": "Unexpected inputs provided: ['extra']"})
 
     transport = httpx.MockTransport(handler)
@@ -425,9 +489,9 @@ async def test_real_github_dispatch_422_marks_failed(client, monkeypatch):
     monkeypatch.setattr(github_service.httpx, "AsyncClient", patched_client)
 
     sub = await client.post("/api/v1/requests", json={
-        "automation_id": "oracle-linux-start",
-        "sid": "ORCL",
-        "parameters": {}
+        "automation_id": "hana-linux-start",
+        "sid": "HDB",
+        "parameters": {"instance_number": "00"}
     }, headers=auth_headers("engineer_user"))
     req_id = sub.json()["id"]
 
@@ -441,3 +505,76 @@ async def test_real_github_dispatch_422_marks_failed(client, monkeypatch):
     assert len(matching) == 1
     assert matching[0]["status"] == "FAILED"
     assert "422" in matching[0]["log_summary"]
+
+
+@pytest.mark.anyio
+async def test_real_github_health_and_single_workflow_scope(client, monkeypatch):
+    import httpx
+    import github_service
+    from config import settings
+
+    pem_private, _ = _generate_test_rsa_private_key()
+    github_service.clear_github_token_cache()
+
+    monkeypatch.setattr(settings, "github_app_id", "123456")
+    monkeypatch.setattr(settings, "github_installation_id", "7890123")
+    monkeypatch.setattr(settings, "github_private_key", pem_private)
+    monkeypatch.setattr(settings, "github_repo", "test-org/test-ansible-repo")
+    monkeypatch.setattr(settings, "github_allowed_workflow", "hana_start.yml")
+    monkeypatch.setattr(settings, "force_mock_mode", False)
+
+    dispatch_called = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal dispatch_called
+        url = str(request.url)
+        if request.method == "POST" and url.endswith("/access_tokens"):
+            return httpx.Response(201, json={
+                "token": "ghs_test_health_token",
+                "expires_at": "2099-01-01T01:00:00Z",
+            })
+        if request.method == "GET" and url.endswith("/repos/test-org/test-ansible-repo"):
+            return httpx.Response(200, json={"full_name": "test-org/test-ansible-repo"})
+        if request.method == "GET" and "/actions/workflows" in url:
+            return httpx.Response(200, json={
+                "workflows": [
+                    {"path": ".github/workflows/hana_start.yml", "state": "active"}
+                ]
+            })
+        if request.method == "POST" and url.endswith("/dispatches"):
+            dispatch_called = True
+            return httpx.Response(204)
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(handler)
+    orig_async_client = httpx.AsyncClient
+
+    def patched_client(*args, **kwargs):
+        kwargs["transport"] = transport
+        return orig_async_client(*args, **kwargs)
+
+    monkeypatch.setattr(github_service.httpx, "AsyncClient", patched_client)
+
+    health_resp = await client.get("/api/v1/github/health", headers=auth_headers("admin_user"))
+    assert health_resp.status_code == 200
+    health_data = health_resp.json()
+    assert health_data["mode"] == "REAL"
+    assert health_data["token_acquired"] is True
+    assert health_data["repo_accessible"] is True
+    assert health_data["allowed_workflow"] == "hana_start.yml"
+    assert health_data["workflows_verified"] is True
+    assert health_data["missing_workflows"] == []
+
+    # Non-scoped workflow should be blocked cleanly in REAL mode
+    sub = await client.post("/api/v1/requests", json={
+        "automation_id": "oracle-linux-start",
+        "sid": "ORCL",
+        "parameters": {}
+    }, headers=auth_headers("engineer_user"))
+    assert sub.status_code == 200
+    req_id = sub.json()["id"]
+
+    appr = await client.post(f"/api/v1/requests/{req_id}/approve", headers=auth_headers("approver_user"))
+    assert appr.status_code == 200
+    assert appr.json()["status"] == "FAILED"
+    assert dispatch_called is False

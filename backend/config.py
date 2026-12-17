@@ -9,7 +9,11 @@ class Settings(BaseSettings):
     portal_db_path: str = "portal.db"
     catalogue_path: str = "automations.json"
 
-    github_token: Optional[str] = None
+    github_app_id: Optional[str] = None
+    github_installation_id: Optional[str] = None
+    github_private_key_path: Optional[str] = None
+    github_private_key: Optional[str] = None
+    github_allowed_workflow: Optional[str] = "hana_start.yml"
     github_org: Optional[str] = None
     github_repo: Optional[str] = None
     github_api_base_url: str = "https://api.github.com"
@@ -50,6 +54,40 @@ class Settings(BaseSettings):
     @property
     def resolved_github_web_base(self) -> str:
         return self.github_web_base_url.rstrip("/")
+
+    @property
+    def resolved_github_private_key_path(self) -> Optional[str]:
+        path = (self.github_private_key_path or "").strip()
+        if not path:
+            return None
+        if os.path.isabs(path):
+            return path
+        return os.path.join(os.path.dirname(__file__), path)
+
+    @property
+    def resolved_github_private_key(self) -> Optional[str]:
+        inline_key = (self.github_private_key or "").strip()
+        if inline_key:
+            return inline_key.replace("\\n", "\n")
+        key_path = self.resolved_github_private_key_path
+        if key_path and os.path.isfile(key_path):
+            with open(key_path, "r", encoding="utf-8") as f:
+                content = f.read().strip()
+            return content or None
+        return None
+
+    @property
+    def github_app_configured(self) -> bool:
+        return bool(
+            (self.github_app_id or "").strip()
+            and (self.github_installation_id or "").strip()
+            and self.resolved_github_private_key
+        )
+
+    @property
+    def resolved_allowed_workflow(self) -> Optional[str]:
+        wf = (self.github_allowed_workflow or "").strip()
+        return wf or None
 
     @property
     def resolved_catalogue_path(self) -> str:

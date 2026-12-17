@@ -74,12 +74,12 @@ This document explains **what every single file in the project does**, **how eac
   - Calls `github_service.dispatch_workflow()` upon approval.
 
 #### 2. `backend/config.py`
-* **What it does:** Reads configuration settings from `backend/.env` using Pydantic Settings (e.g. backend port `8000`, database path `portal.db`, designated approver name `approver_user`, GitHub token).
+* **What it does:** Reads configuration settings from `backend/.env` using Pydantic Settings (e.g. backend port `8000`, database path `portal.db`, designated approver name `approver_user`, GitHub App credentials, and `GITHUB_ALLOWED_WORKFLOW`).
 * **What triggers it:** Imported and executed by `backend/main.py`, `backend/database.py`, and `backend/github_service.py` on startup.
 * **What it triggers:** Provides the singleton `settings` object used throughout the backend.
 
 #### 3. `backend/.env` & `backend/.env.example`
-* **What it does:** Plain text file storing environment variables (`PORTAL_PORT=8000`, `DESIGNATED_APPROVER=approver_user`, `GITHUB_TOKEN=`, etc.).
+* **What it does:** Plain text file storing environment variables (`PORTAL_PORT=8000`, `DESIGNATED_APPROVER=approver_user`, `GITHUB_APP_ID=`, `GITHUB_INSTALLATION_ID=`, `GITHUB_PRIVATE_KEY_PATH=`, `GITHUB_ALLOWED_WORKFLOW=hana_start.yml`, etc.).
 * **What triggers it:** Read by `backend/config.py` at application boot.
 * **What it triggers:** Configures server ports, secrets, and integration credentials without changing code.
 
@@ -122,8 +122,8 @@ This document explains **what every single file in the project does**, **how eac
 
 #### 9. `backend/github_service.py`
 * **What it does:** Handles CI/CD execution:
-  - If `GITHUB_TOKEN` is present: Uses `httpx.AsyncClient` to call GitHub REST API (`POST /repos/{repo}/actions/workflows/{workflow}/dispatches`).
-  - If `GITHUB_TOKEN` is empty (Simulation Mode): Generates a realistic mock execution run with realistic logs so the entire portal can be demonstrated out-of-the-box without GitHub setup.
+  - If GitHub App credentials (`GITHUB_APP_ID`, `GITHUB_INSTALLATION_ID`, private key) and `GITHUB_REPO` are configured (and `FORCE_MOCK_MODE=false`): Generates a short-lived RS256 JWT, exchanges it for a cached GitHub App Installation Access Token, enforces the single-workflow scope (`GITHUB_ALLOWED_WORKFLOW`), and uses `httpx.AsyncClient` to call GitHub REST API (`POST /repos/{repo}/actions/workflows/{workflow}/dispatches`).
+  - If GitHub App credentials are empty or `FORCE_MOCK_MODE=true` (Simulation / MOCK Mode): Generates a realistic mock execution run with realistic logs so the entire portal can be demonstrated out-of-the-box without GitHub setup.
   - `sync_execution_status()`: Queries GitHub Actions run status (`queued`, `in_progress`, `completed`).
 * **What triggers it:** Triggered automatically when an approver calls `POST /api/v1/requests/{id}/approve` or when a user clicks **"Sync"** on the Executions page.
 * **What it triggers:** Creates a record in the `executions` table and triggers background CI/CD execution.
@@ -342,10 +342,10 @@ User Action: Approve Request in Approvals Workbench
 
 ### Flow 4: Automation Execution & Log Tracking
 1. `backend/main.py` calls `github_service.dispatch_workflow(automation, sid, parameters, triggered_by)`.
-2. **If `GITHUB_TOKEN` is configured:**
-   - `github_service.py` sends `POST https://api.github.com/repos/{repo}/actions/workflows/{file}/dispatches` via `httpx`.
+2. **If GitHub App credentials are configured (and `FORCE_MOCK_MODE=false`):**
+   - `github_service.py` signs an RS256 JWT with the GitHub App private key, obtains an installation access token, verifies the workflow matches `GITHUB_ALLOWED_WORKFLOW`, and sends `POST https://api.github.com/repos/{repo}/actions/workflows/{file}/dispatches` via `httpx`.
    - GitHub Actions runner picks up the job and executes the existing Ansible playbook in CI/CD.
-3. **If `GITHUB_TOKEN` is blank (Simulation Mode):**
+3. **If GitHub App credentials are blank or `FORCE_MOCK_MODE=true` (Simulation / MOCK Mode):**
    - `github_service.py` creates a realistic simulated run with step-by-step console output (e.g. `[1/3] Pre-flight checks`, `[2/3] Executing Ansible playbook`, `[3/3] Target services operational`).
 4. Backend creates a new record in the `executions` table with status `RUNNING`.
 5. User opens `http://localhost:5173/executions`.

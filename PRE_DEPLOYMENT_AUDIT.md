@@ -28,7 +28,7 @@ A comprehensive pre-deployment audit was conducted on the **Lightweight Infrastr
 | **SQL Injection** | All database queries utilize parameterized placeholders (`?`). No dynamic string concatenation exists in SQL statements. | NONE | ✅ PASSED |
 | **Command Injection** | No local shell commands (`subprocess`, `os.system`, `popen`) exist in the backend. Execution is exclusively dispatched via HTTP REST API calls to GitHub Actions. | NONE | ✅ PASSED |
 | **Code Injection (eval/exec)** | No `eval()`, `exec()`, or dynamic code compilation exists in any application source files. | NONE | ✅ PASSED |
-| **Hardcoded Secrets** | No private keys, production passwords, or GitHub personal access tokens are committed. Configuration uses `.env` with fallback to simulation mode. | NONE | ✅ PASSED |
+| **Hardcoded Secrets** | No private keys, production passwords, or GitHub App credentials are committed. Configuration uses `.env` with fallback to simulation mode. | NONE | ✅ PASSED |
 | **Privilege Escalation** | Endpoints `/api/v1/requests/{id}/approve` and `/reject` enforce strict role verification (`user.role in ('approver', 'admin')`). Unauthorized requests return `403 Forbidden`. | NONE | ✅ PASSED |
 | **CORS Policy** | Restricted to explicit origins configured via `CORS_ORIGINS` in `.env` (defaulting to local frontend dev ports). | LOW | ✅ PASSED |
 | **State Tampering** | Immutable actions (`START` / `STOP`) are enforced at the backend catalogue layer; client payloads cannot alter the fixed operation. | NONE | ✅ PASSED |
@@ -112,7 +112,7 @@ tests/test_portal.py::test_dashboard_summary[asyncio] PASSED             [100%]
 2. **Designated Approver Model:**
    - Designed for single-approver workflow approval gates. Multi-stage hierarchical approvals (e.g., Level 1 + Level 2 CAB review) are outside the scope of this lightweight portal.
 3. **Simulation Mode Fallback:**
-   - When `GITHUB_TOKEN` is unset in `backend/.env`, the backend operates in simulation mode. This enables demonstration of the full approval and execution lifecycle without live GitHub credentials.
+   - When GitHub App credentials are unset in `backend/.env` (or `FORCE_MOCK_MODE=true`), the backend operates in simulation mode. This enables demonstration of the full approval and execution lifecycle without live GitHub credentials.
 
 ---
 

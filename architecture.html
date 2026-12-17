@@ -512,51 +512,76 @@
     <div id="tab-blueprint" class="tab-content active">
       <div class="card">
         <div class="card-title">
-          <span>⚡</span> The 4-Tier Architecture Blueprint
+          <span>⚡</span> System Structure (4-Layer Architecture)
         </div>
         <p style="color: var(--text-muted); font-size: 0.95rem;">
-          The portal connects four streamlined components with zero external infrastructure overhead:
+          The portal separates user interaction, approval governance, local persistence, and CI/CD execution with zero heavy infrastructure overhead:
         </p>
 
         <div class="blueprint-grid">
-          <!-- Tier 1 -->
+          <!-- Layer 1 -->
           <div class="tier-box">
-            <div class="tier-badge">Tier 1: Frontend UI</div>
-            <div class="tier-title">React 18 & Vite</div>
+            <div class="tier-badge">Layer 1: Presentation</div>
+            <div class="tier-title">Self-Service Web Portal</div>
             <div class="tier-desc">
-              Clean Single Page App providing Dashboard, Catalogue selection, Approvals Workbench, and Executions History. Includes built-in role switcher.
+              Role-aware web interface for browsing the automation catalogue, submitting validated SID requests, reviewing approvals, and tracking execution logs.
             </div>
-            <div class="tier-tech">Port 5173 • frontend/</div>
+            <div class="tier-tech">Requester • Approver • Admin Views</div>
           </div>
 
-          <!-- Tier 2 -->
+          <!-- Layer 2 -->
           <div class="tier-box">
-            <div class="tier-badge">Tier 2: Backend API</div>
-            <div class="tier-title">FastAPI Gateway</div>
+            <div class="tier-badge">Layer 2: Governance</div>
+            <div class="tier-title">Approval &amp; Orchestration API</div>
             <div class="tier-desc">
-              REST API validating incoming requests, enforcing the single designated approver gate, and dispatching execution workflows.
+              Authenticates users, validates SID and workflow parameters, enforces the single designated approver gate, and orchestrates scoped workflow dispatch.
             </div>
-            <div class="tier-tech">Port 8000 • backend/main.py</div>
+            <div class="tier-tech">RBAC • Input Validation • State Machine</div>
           </div>
 
-          <!-- Tier 3 -->
+          <!-- Layer 3 -->
           <div class="tier-box">
-            <div class="tier-badge">Tier 3: Local Storage</div>
-            <div class="tier-title">SQLite Database</div>
+            <div class="tier-badge">Layer 3: Persistence</div>
+            <div class="tier-title">State &amp; Audit Store</div>
             <div class="tier-desc">
-              Zero-setup single file database storing automation requests, executions, and audit records with automatic table initialization.
+              Embedded relational store maintaining user accounts, active sessions, request history, execution statuses, and immutable audit trail records.
             </div>
-            <div class="tier-tech">backend/portal.db</div>
+            <div class="tier-tech">Requests • Executions • Audit Trail</div>
           </div>
 
-          <!-- Tier 4 -->
+          <!-- Layer 4 -->
           <div class="tier-box">
-            <div class="tier-badge">Tier 4: Execution Engine</div>
-            <div class="tier-title">GitHub Actions</div>
+            <div class="tier-badge">Layer 4: Execution</div>
+            <div class="tier-title">GitHub App &amp; Actions Engine</div>
             <div class="tier-desc">
-              Dispatches workflow_dispatch events to run your existing Ansible playbooks in CI/CD. Includes realistic simulation fallback for demos.
+              Exchanges a signed GitHub App JWT for a short-lived Installation Access Token to dispatch the scoped GitHub Actions workflow (with safe MOCK fallback).
             </div>
-            <div class="tier-tech">backend/github_service.py</div>
+            <div class="tier-tech">GitHub App Auth • Single-Workflow Scope</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Data & Approval Flow Card -->
+      <div class="card">
+        <div class="card-title">
+          <span>🔀</span> Data, Approval &amp; GitHub App Flow
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; margin-top: 0.75rem;">
+          <div style="background: rgba(255,255,255,0.03); border: 1px solid var(--card-border); border-radius: 0.75rem; padding: 1rem;">
+            <div style="font-size: 0.75rem; color: var(--primary-light); font-weight: 700; text-transform: uppercase; margin-bottom: 0.35rem;">1. Request &amp; Validation</div>
+            <div style="font-size: 0.88rem; color: var(--text-muted);">Requester selects a catalogue automation and enters a validated SID. Request is stored as <strong>PENDING_APPROVAL</strong>.</div>
+          </div>
+          <div style="background: rgba(245, 158, 11, 0.06); border: 1px solid rgba(245, 158, 11, 0.35); border-radius: 0.75rem; padding: 1rem;">
+            <div style="font-size: 0.75rem; color: var(--amber-light); font-weight: 700; text-transform: uppercase; margin-bottom: 0.35rem;">2. Designated Approval Gate</div>
+            <div style="font-size: 0.88rem; color: var(--text-muted);">Only an Approver or Admin can approve or reject. Rejections halt the flow; approvals lock the request and trigger dispatch.</div>
+          </div>
+          <div style="background: rgba(59, 130, 246, 0.06); border: 1px solid rgba(59, 130, 246, 0.35); border-radius: 0.75rem; padding: 1rem;">
+            <div style="font-size: 0.75rem; color: #93c5fd; font-weight: 700; text-transform: uppercase; margin-bottom: 0.35rem;">3. GitHub App Auth &amp; Dispatch</div>
+            <div style="font-size: 0.88rem; color: var(--text-muted);">Portal signs an RS256 JWT, obtains a cached Installation Access Token, verifies the single-workflow scope, and dispatches the run (or simulates in MOCK mode).</div>
+          </div>
+          <div style="background: rgba(16, 185, 129, 0.06); border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 0.75rem; padding: 1rem;">
+            <div style="font-size: 0.75rem; color: var(--emerald-light); font-weight: 700; text-transform: uppercase; margin-bottom: 0.35rem;">4. Status &amp; Log Sync</div>
+            <div style="font-size: 0.88rem; color: var(--text-muted);">Portal polls GitHub Actions run &amp; job statuses, updates execution state (<strong>QUEUED → RUNNING → COMPLETED / FAILED</strong>), and records audit logs.</div>
           </div>
         </div>
       </div>
@@ -858,10 +883,10 @@
     // Step Simulator Logic
     const stepsData = {
       1: {
-        title: "Step 1: Engineer Selects Automation & Inputs SID",
-        desc: "An infrastructure engineer opens the Catalogue, selects 'HANA Start', and inputs mandatory SID 'HDB'.",
-        uiAction: "UI Action: User clicks 'Submit Request' in RequestModal.tsx",
-        backendAction: "Backend: POST /api/v1/requests validates SID, saves to SQLite with status 'PENDING_APPROVAL'.",
+        title: "Step 1: Requester Submits Automation & SID",
+        desc: "An infrastructure engineer signs in, selects an automation from the Catalogue, and enters the mandatory SID.",
+        uiAction: "Portal UI: Requester fills SID & parameters and clicks 'Submit Request'",
+        backendAction: "Governance API: Validates SID and required inputs, persists request with status 'PENDING_APPROVAL'.",
         jsonPayload: {
           request_id: "req_8f12a9c",
           automation: "HANA Start (Linux)",
@@ -872,42 +897,43 @@
         }
       },
       2: {
-        title: "Step 2: Single Designated Approver Review Gate",
-        desc: "The designated approver ('approver_user') reviews the pending change on the Approvals Workbench.",
-        uiAction: "UI Action: Approver verifies request details and clicks 'Approve'",
-        backendAction: "Backend: POST /api/v1/requests/{id}/approve checks X-Portal-User role. Updates status to 'APPROVED'.",
+        title: "Step 2: Designated Approver Review Gate",
+        desc: "The designated approver reviews the pending change on the Approvals Workbench and authorizes execution.",
+        uiAction: "Portal UI: Approver verifies request details and clicks 'Approve'",
+        backendAction: "Governance API: Verifies Approver/Admin Bearer session, transitions status to 'APPROVED', and invokes dispatch.",
         jsonPayload: {
           request_id: "req_8f12a9c",
           status: "APPROVED",
           reviewed_by: "approver_user",
           review_comment: "Approved for scheduled change window.",
-          action_triggered: "dispatch_workflow"
+          action_triggered: "github_app_dispatch"
         }
       },
       3: {
-        title: "Step 3: Trigger GitHub Actions CI/CD Workflow",
-        desc: "Backend immediately calls GitHub Actions API to trigger the corresponding Ansible playbook.",
-        uiAction: "UI Action: Background trigger fires automatically upon approval",
-        backendAction: "Backend: github_service.py calls POST /repos/.../actions/workflows/hana_start.yml/dispatches.",
+        title: "Step 3: GitHub App Auth & Scoped Workflow Dispatch",
+        desc: "The portal exchanges a signed GitHub App JWT for an Installation Access Token and dispatches the single scoped workflow (or simulates in MOCK mode).",
+        uiAction: "System Flow: Automatic upon approval",
+        backendAction: "Execution Engine: Verifies single-workflow scope, acquires Installation Access Token, and dispatches workflow_dispatch.",
         jsonPayload: {
           execution_id: "exec_47b018",
+          auth_mode: "GitHub App (Installation Token)",
           workflow: "hana_start.yml",
           target_sid: "HDB",
           github_run_id: "193849182",
-          status: "RUNNING",
+          status: "QUEUED",
           started_at: new Date().toISOString()
         }
       },
       4: {
-        title: "Step 4: Real-time Execution Tracking & Logs",
-        desc: "The Executions monitor tracks the playbook run, displays live console logs, and updates to COMPLETED.",
-        uiAction: "UI Action: Engineer clicks 'Logs' to inspect console output",
-        backendAction: "Backend: Logs saved to executions table. GET /api/v1/executions returns live progress.",
+        title: "Step 4: Status Synchronization & Audit Trail",
+        desc: "The Executions monitor polls run and job status from GitHub Actions, updates to COMPLETED, and stores the audit trail.",
+        uiAction: "Portal UI: Auto-polls every 10s; user clicks 'Logs' to inspect summary",
+        backendAction: "State & Audit Store: Syncs run status and job steps, persists 'COMPLETED' state and audit log.",
         jsonPayload: {
           execution_id: "exec_47b018",
           status: "COMPLETED",
           completed_at: new Date().toISOString(),
-          logs: "[1/3] Pre-flight checks passed\n[2/3] Executing Ansible playbook hana_start.yml\n[3/3] Target services operational. Exit code: 0"
+          logs: "GitHub Run ID: 193849182\nStatus: completed | Conclusion: success\n--- Jobs ---\n- run-ansible: completed (success)"
         }
       }
     };

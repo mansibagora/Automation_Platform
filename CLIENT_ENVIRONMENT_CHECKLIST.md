@@ -9,7 +9,8 @@ This checklist contains everything you need to review and configure before runni
 | Setting | Configuration File | Default Value | What to Update For Client |
 | :--- | :--- | :--- | :--- |
 | **GitHub Organization & Repo** | `backend/.env` | `GITHUB_ORG=`, `GITHUB_REPO=` | Set `GITHUB_REPO=org/repo` (or `GITHUB_ORG` + `GITHUB_REPO`) |
-| **GitHub Access Token** | `backend/.env` | `GITHUB_TOKEN=` | Personal Access Token with `repo` / `workflow` scope |
+| **GitHub App Credentials** | `backend/.env` | `GITHUB_APP_ID=`, `GITHUB_INSTALLATION_ID=`, `GITHUB_PRIVATE_KEY_PATH=` | GitHub App with `Actions: Read & write`, `Contents: Read-only`, `Metadata: Read-only` |
+| **Scoped Workflow** | `backend/.env` | `GITHUB_ALLOWED_WORKFLOW=hana_start.yml` | Single GitHub Actions workflow filename currently allowed for real dispatch |
 | **GitHub Enterprise URLs** | `backend/.env` | `https://api.github.com`, `https://github.com` | Override `GITHUB_API_BASE_URL` & `GITHUB_WEB_BASE_URL` for GHES |
 | **Global Branch Override** | `backend/.env` | `GITHUB_BRANCH_OVERRIDE=` | Set to `master` or `prod` to override all `git_ref` entries globally |
 | **Simulation / Mock Mode** | `backend/.env` | `FORCE_MOCK_MODE=false` | Set `true` to force dry-run simulation even with token configured |
@@ -36,18 +37,21 @@ Open `backend/.env` on the client machine:
 * **Format:** `org-name/repo-name` or `username/repo-name`  
   *(Example: `acme-corp/sap-ansible-automation`)*
 
-#### B. Set `GITHUB_TOKEN`
-* **Default:** `GITHUB_TOKEN=` (empty)
-* **What to set:** A GitHub Personal Access Token (PAT).
+#### B. Set GitHub App Credentials (`GITHUB_APP_ID`, `GITHUB_INSTALLATION_ID`, `GITHUB_PRIVATE_KEY_PATH`)
+* **Default:** Empty (runs in safe simulation mode)
+* **What to set:** Credentials from a GitHub App installed on your target repository (the portal automatically generates RS256 JWTs and installation access tokens).
 * **How to create:**
-  1. In GitHub, go to **Settings** ➔ **Developer settings** ➔ **Personal access tokens** ➔ **Tokens (classic)**.
-  2. Click **Generate new token**.
-  3. Select the **`repo`** (or **`workflow`**) scope.
-  4. Paste the token into `backend/.env`:
+  1. In GitHub, go to **Settings** ➔ **Developer settings** ➔ **GitHub Apps** ➔ **New GitHub App**.
+  2. Grant **Repository permissions**: **Actions** (`Read and write`), **Contents** (`Read-only`), **Metadata** (`Read-only`).
+  3. Generate a `.pem` private key, note the **App ID**, install the App on your repository, and note the **Installation ID** from the URL.
+  4. Configure `backend/.env`:
      ```env
-     GITHUB_TOKEN=ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+     GITHUB_APP_ID=123456
+     GITHUB_INSTALLATION_ID=87654321
+     GITHUB_PRIVATE_KEY_PATH=github-app.private-key.pem
+     GITHUB_ALLOWED_WORKFLOW=hana_start.yml
      ```
-* **Simulation Mode Note:** If `GITHUB_TOKEN` is left empty, the portal runs in **safe simulation mode** (ideal for offline demos or dry runs).
+* **Simulation Mode Note:** If GitHub App credentials are left empty (or `FORCE_MOCK_MODE=true`), the portal runs in **safe simulation mode** (ideal for offline demos or dry runs).
 
 #### C. Match Workflow Filenames & Branch (in `backend/automations.json`)
 Open `backend/automations.json` and verify:

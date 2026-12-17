@@ -62,8 +62,11 @@ PORTAL_PORT=8000
 PORTAL_DB_PATH=portal.db
 CATALOGUE_PATH=automations.json
 
-# GitHub Actions Integration (Leave GITHUB_TOKEN blank or set FORCE_MOCK_MODE=true for simulation)
-GITHUB_TOKEN=ghp_yourPersonalAccessTokenHere
+# GitHub Actions Integration via GitHub App (Leave App credentials blank or set FORCE_MOCK_MODE=true for simulation)
+GITHUB_APP_ID=123456
+GITHUB_INSTALLATION_ID=87654321
+GITHUB_PRIVATE_KEY_PATH=github-app.private-key.pem
+GITHUB_ALLOWED_WORKFLOW=hana_start.yml
 GITHUB_ORG=your-organization
 GITHUB_REPO=your-organization/your-ansible-repo
 GITHUB_API_BASE_URL=https://api.github.com
@@ -85,24 +88,28 @@ CORS_ORIGINS=http://localhost:5173,http://localhost:8000,http://your-server-ip:5
 
 ---
 
-## 4. GitHub Actions CI/CD Integration Setup
+## 4. GitHub Actions CI/CD Integration Setup (GitHub App)
 
 If connecting to your real GitHub repository where existing Ansible playbooks reside:
 
-1. **Generate a GitHub Personal Access Token:**
-   - In GitHub, navigate to **Settings** ➔ **Developer settings** ➔ **Personal access tokens** ➔ **Tokens (classic)**.
-   - Click **Generate new token**.
-   - Select the **`repo`** (or **`workflow`**) scope.
-   - Copy the generated token (`ghp_...`).
-2. **Set Repository & Token in `backend/.env`:**
+1. **Create & Install a GitHub App:**
+   - In GitHub, navigate to **Settings** ➔ **Developer settings** ➔ **GitHub Apps** ➔ **New GitHub App**.
+   - Grant **Repository permissions**: **Actions** (`Read and write`), **Contents** (`Read-only`), and **Metadata** (`Read-only`).
+   - Generate and download a **Private Key (`.pem`)** and note the **App ID**.
+   - Install the App on your target repository and copy the **Installation ID** from the installation URL.
+   - *(See `MOCK_TO_REAL_EXECUTION_GUIDE.md` for beginner-friendly, click-by-click instructions.)*
+2. **Set GitHub App Credentials & Scoped Workflow in `backend/.env`:**
    ```env
-   GITHUB_TOKEN=ghp_xxxxxxxxxxxxxxxxxxxx
+   GITHUB_APP_ID=123456
+   GITHUB_INSTALLATION_ID=87654321
+   GITHUB_PRIVATE_KEY_PATH=/opt/Automation_Platform/backend/github-app.private-key.pem
+   GITHUB_ALLOWED_WORKFLOW=hana_start.yml
    GITHUB_REPO=my-company/ansible-infrastructure
    ```
-3. **Verify GitHub Workflows Exist:**
-   Ensure the workflow files listed in `backend/automations.json` (e.g. `hana_start.yml`, `sap_start_linux.yml`, `oracle_start_linux.yml`) exist under `.github/workflows/` in that repository and define `workflow_dispatch` triggers.
+3. **Verify the Scoped GitHub Workflow Exists:**
+   Ensure the single scoped workflow configured in `GITHUB_ALLOWED_WORKFLOW` (default: `hana_start.yml`) exists under `.github/workflows/` in that repository and defines a `workflow_dispatch` trigger.
 
-> **Note on Simulated Mode:** If `GITHUB_TOKEN` is left empty, the portal automatically functions in realistic simulation mode, allowing complete validation of the approval lifecycle and log viewing without GitHub credentials.
+> **Note on Simulated Mode:** If GitHub App credentials are left empty (or `FORCE_MOCK_MODE=true`), the portal automatically functions in realistic simulation mode, allowing complete validation of the approval lifecycle and log viewing without GitHub credentials.
 
 ---
 
