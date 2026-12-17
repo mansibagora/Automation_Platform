@@ -10,6 +10,8 @@ export const Approvals: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'PENDING' | 'ALL'>('PENDING');
   const [reviewModal, setReviewModal] = useState<{ id: string; action: 'APPROVE' | 'REJECT' } | null>(null);
   const [comment, setComment] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<User | null>(() => getStoredUser());
 
@@ -40,6 +42,8 @@ export const Approvals: React.FC = () => {
   const canApprove = currentUser?.role === 'approver' || currentUser?.role === 'admin';
 
   const handleApprove = async (reqId: string) => {
+    setSubmitting(true);
+    setModalError(null);
     try {
       await api.post(`/api/v1/requests/${reqId}/approve`, {
         comment: comment.trim() || undefined,
@@ -48,11 +52,17 @@ export const Approvals: React.FC = () => {
       setComment('');
       fetchRequests();
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Approval failed');
+      const msg = err.response?.data?.detail || 'Approval failed';
+      setModalError(msg);
+      setError(msg);
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleReject = async (reqId: string) => {
+    setSubmitting(true);
+    setModalError(null);
     try {
       await api.post(`/api/v1/requests/${reqId}/reject`, {
         comment: comment.trim() || undefined,
@@ -61,7 +71,11 @@ export const Approvals: React.FC = () => {
       setComment('');
       fetchRequests();
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Rejection failed');
+      const msg = err.response?.data?.detail || 'Rejection failed';
+      setModalError(msg);
+      setError(msg);
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -192,13 +206,19 @@ export const Approvals: React.FC = () => {
                       {req.status === 'PENDING_APPROVAL' ? (
                         <div className="flex items-center justify-end gap-1.5">
                           <button
-                            onClick={() => setReviewModal({ id: req.id, action: 'APPROVE' })}
+                            onClick={() => {
+                              setModalError(null);
+                              setReviewModal({ id: req.id, action: 'APPROVE' });
+                            }}
                             className="bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 py-1 rounded text-xs font-semibold transition-colors flex items-center gap-1 shadow-sm"
                           >
                             <Check size={12} /> Approve
                           </button>
                           <button
-                            onClick={() => setReviewModal({ id: req.id, action: 'REJECT' })}
+                            onClick={() => {
+                              setModalError(null);
+                              setReviewModal({ id: req.id, action: 'REJECT' });
+                            }}
                             className="bg-rose-950 hover:bg-rose-900 border border-rose-800 text-rose-300 px-2.5 py-1 rounded text-xs font-semibold transition-colors flex items-center gap-1"
                           >
                             <X size={12} /> Reject
@@ -242,29 +262,39 @@ export const Approvals: React.FC = () => {
               className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 mb-4"
             />
 
+            {modalError && (
+              <div className="mb-4 p-2.5 bg-rose-950/90 border border-rose-800 text-rose-200 text-xs rounded-lg flex items-center gap-2">
+                <AlertCircle size={14} className="text-rose-400 shrink-0" />
+                <span>{modalError}</span>
+              </div>
+            )}
+
             <div className="flex justify-end gap-3">
               <button
+                disabled={submitting}
                 onClick={() => {
                   setReviewModal(null);
+                  setModalError(null);
                   setComment('');
                 }}
-                className="px-3 py-1.5 text-xs font-semibold text-slate-400 hover:text-white"
+                className="px-3 py-1.5 text-xs font-semibold text-slate-400 hover:text-white disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
+                disabled={submitting}
                 onClick={() =>
                   reviewModal.action === 'APPROVE'
                     ? handleApprove(reviewModal.id)
                     : handleReject(reviewModal.id)
                 }
-                className={`px-4 py-1.5 text-xs font-semibold rounded-lg text-white shadow-md transition-colors ${
+                className={`px-4 py-1.5 text-xs font-semibold rounded-lg text-white shadow-md transition-colors disabled:opacity-50 ${
                   reviewModal.action === 'APPROVE'
                     ? 'bg-emerald-600 hover:bg-emerald-500 shadow-emerald-600/30'
                     : 'bg-rose-600 hover:bg-rose-500 shadow-rose-600/30'
                 }`}
               >
-                Confirm {reviewModal.action}
+                {submitting ? 'Processing...' : `Confirm ${reviewModal.action}`}
               </button>
             </div>
           </div>

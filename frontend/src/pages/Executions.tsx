@@ -72,6 +72,17 @@ export const Executions: React.FC = () => {
   const getExecutionLogs = (exec: Execution) =>
     exec.log_summary || exec.execution_logs || 'No logs generated yet.';
 
+  const activeSelectedExec = selectedExec
+    ? executions.find((e) => e.id === selectedExec.id) || selectedExec
+    : null;
+
+  const openLogsModal = (exec: Execution) => {
+    setSelectedExec(exec);
+    if (exec.status === 'QUEUED' || exec.status === 'RUNNING') {
+      handleSync(exec.id);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
       {/* Header */}
@@ -166,7 +177,7 @@ export const Executions: React.FC = () => {
                     <td className="py-3.5 px-4 text-right">
                       <div className="flex items-center justify-end gap-2">
                         <button
-                          onClick={() => setSelectedExec(exec)}
+                          onClick={() => openLogsModal(exec)}
                           className="bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white px-2 py-1 rounded text-xs transition-colors flex items-center gap-1"
                           title="View Execution Logs"
                         >
@@ -192,17 +203,17 @@ export const Executions: React.FC = () => {
       </div>
 
       {/* Execution Logs Modal */}
-      {selectedExec && (
+      {activeSelectedExec && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="bg-slate-900 border border-slate-800 rounded-xl max-w-2xl w-full p-6 shadow-2xl flex flex-col max-h-[80vh]">
             <div className="flex items-center justify-between pb-4 border-b border-slate-800">
               <div>
                 <h3 className="text-base font-bold text-white flex items-center gap-2">
                   <Terminal size={16} className="text-indigo-400" />
-                  Execution Logs: #{selectedExec.id.slice(0, 8)}
+                  Execution Logs: #{activeSelectedExec.id.slice(0, 8)}
                 </h3>
                 <p className="text-xs text-slate-400 font-mono mt-0.5">
-                  Workflow: {getWorkflowName(selectedExec)} • SID: {selectedExec.sid || '-'}
+                  Workflow: {getWorkflowName(activeSelectedExec)} • SID: {activeSelectedExec.sid || '-'}
                 </p>
               </div>
               <button
@@ -214,17 +225,27 @@ export const Executions: React.FC = () => {
             </div>
 
             <div className="flex-1 overflow-auto bg-slate-950 rounded-lg p-4 font-mono text-xs text-slate-300 my-4 border border-slate-800/80 whitespace-pre-wrap">
-              {getExecutionLogs(selectedExec)}
+              {getExecutionLogs(activeSelectedExec)}
             </div>
 
             <div className="flex justify-between items-center pt-2">
-              <StatusChip status={selectedExec.status} />
-              <button
-                onClick={() => setSelectedExec(null)}
-                className="px-4 py-1.5 text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white rounded-lg transition-colors"
-              >
-                Close
-              </button>
+              <StatusChip status={activeSelectedExec.status} />
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => handleSync(activeSelectedExec.id)}
+                  disabled={syncingId === activeSelectedExec.id}
+                  className="px-3 py-1.5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <RefreshCw size={12} className={syncingId === activeSelectedExec.id ? 'animate-spin' : ''} />
+                  Refresh Logs
+                </button>
+                <button
+                  onClick={() => setSelectedExec(null)}
+                  className="px-4 py-1.5 text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white rounded-lg transition-colors"
+                >
+                  Close
+                </button>
+              </div>
             </div>
           </div>
         </div>
