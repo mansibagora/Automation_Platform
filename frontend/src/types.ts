@@ -76,6 +76,7 @@ export interface Execution {
 export interface DashboardSummary {
   total_requests: number;
   pending_approvals: number;
+  rejected_requests?: number;
   running_executions: number;
   successful_executions: number;
   failed_executions: number;

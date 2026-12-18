@@ -13,9 +13,9 @@ import type { User } from './types';
 
 function ProtectedShell({ user }: { user: User }) {
   return (
-    <div className="flex h-screen bg-slate-900 text-slate-100 font-sans">
+    <div className="flex h-screen bg-slate-50 text-slate-900 font-sans">
       <Sidebar user={user} />
-      <main className="flex-1 overflow-auto bg-slate-950 p-8">
+      <main className="flex-1 overflow-auto bg-slate-50 p-8">
         <Routes>
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<Dashboard />} />

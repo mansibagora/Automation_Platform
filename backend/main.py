@@ -655,6 +655,9 @@ def get_dashboard_summary(user: UserOut = Depends(get_active_user)):
     cursor.execute("SELECT count(*) FROM automation_requests WHERE status = 'PENDING_APPROVAL'")
     pending_appr = cursor.fetchone()[0]
 
+    cursor.execute("SELECT count(*) FROM automation_requests WHERE status = 'REJECTED'")
+    rejected_reqs = cursor.fetchone()[0]
+
     cursor.execute("SELECT count(*) FROM executions WHERE status IN ('QUEUED', 'RUNNING')")
     running_execs = cursor.fetchone()[0]
 
@@ -669,6 +672,7 @@ def get_dashboard_summary(user: UserOut = Depends(get_active_user)):
     return DashboardSummary(
         total_requests=total_reqs,
         pending_approvals=pending_appr,
+        rejected_requests=rejected_reqs,
         running_executions=running_execs,
         successful_executions=success_execs,
         failed_executions=failed_execs,

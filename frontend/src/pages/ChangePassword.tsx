@@ -63,18 +63,18 @@ export const ChangePassword: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl p-8 space-y-5">
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-xl p-8 space-y-5">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold text-white flex items-center gap-2">
-            <KeyRound size={20} className="text-indigo-400" />
+          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+            <KeyRound size={20} className="text-indigo-600" />
             Change Password
           </h2>
           {isForced ? (
             <button
               type="button"
               onClick={handleLogout}
-              className="text-xs text-slate-400 hover:text-white flex items-center gap-1"
+              className="text-xs text-slate-500 hover:text-slate-900 flex items-center gap-1"
             >
               <LogOut size={13} /> Sign Out
             </button>
@@ -82,20 +82,20 @@ export const ChangePassword: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate('/dashboard')}
-              className="text-xs text-slate-400 hover:text-white flex items-center gap-1"
+              className="text-xs text-slate-500 hover:text-slate-900 flex items-center gap-1"
             >
               <ArrowLeft size={13} /> Back
             </button>
           )}
         </div>
 
-        <p className="text-xs text-slate-400">
-          Signed in as <span className="text-slate-200 font-medium">{user?.email || user?.username}</span>
+        <p className="text-xs text-slate-500">
+          Signed in as <span className="text-slate-900 font-medium">{user?.email || user?.username}</span>
         </p>
 
         {isForced && (
-          <div className="p-3 rounded-lg bg-amber-950/50 border border-amber-800/60 text-amber-200 text-xs flex items-start gap-2">
-            <ShieldAlert size={16} className="text-amber-400 shrink-0 mt-0.5" />
+          <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-start gap-2">
+            <ShieldAlert size={16} className="text-amber-600 shrink-0 mt-0.5" />
             <span>
               You are using a temporary password. You must set a new password before accessing the dashboard.
             </span>
@@ -103,22 +103,22 @@ export const ChangePassword: React.FC = () => {
         )}
 
         {error && (
-          <div className="p-3 rounded-lg bg-rose-950/60 border border-rose-800/70 text-rose-200 text-xs flex items-center gap-2">
-            <AlertCircle size={15} className="text-rose-400 shrink-0" />
+          <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+            <AlertCircle size={15} className="text-rose-500 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
         {success && (
-          <div className="p-3 rounded-lg bg-emerald-950/60 border border-emerald-800/70 text-emerald-200 text-xs flex items-center gap-2">
-            <CheckCircle2 size={15} className="text-emerald-400 shrink-0" />
+          <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs flex items-center gap-2">
+            <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
             <span>{success}</span>
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="current-password" className="block text-xs font-medium text-slate-300 mb-1.5">
+            <label htmlFor="current-password" className="block text-xs font-medium text-slate-700 mb-1.5">
               Current Password
             </label>
             <input
@@ -128,12 +128,12 @@ export const ChangePassword: React.FC = () => {
               autoComplete="current-password"
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
             />
           </div>
 
           <div>
-            <label htmlFor="new-password" className="block text-xs font-medium text-slate-300 mb-1.5">
+            <label htmlFor="new-password" className="block text-xs font-medium text-slate-700 mb-1.5">
               New Password (minimum 8 characters)
             </label>
             <input
@@ -144,12 +144,12 @@ export const ChangePassword: React.FC = () => {
               autoComplete="new-password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
             />
           </div>
 
           <div>
-            <label htmlFor="confirm-password" className="block text-xs font-medium text-slate-300 mb-1.5">
+            <label htmlFor="confirm-password" className="block text-xs font-medium text-slate-700 mb-1.5">
               Confirm New Password
             </label>
             <input
@@ -160,7 +160,7 @@ export const ChangePassword: React.FC = () => {
               autoComplete="new-password"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
             />
           </div>
 

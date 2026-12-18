@@ -207,6 +207,7 @@ async def test_dashboard_summary(client):
     data = r.json()
     assert "total_requests" in data
     assert "pending_approvals" in data
+    assert "rejected_requests" in data
     assert "running_executions" in data
     assert "successful_executions" in data
     assert "failed_executions" in data

@@ -141,6 +141,7 @@ class ExecutionOut(BaseModel):
 class DashboardSummary(BaseModel):
     total_requests: int
     pending_approvals: int
+    rejected_requests: int = 0
     running_executions: int
     successful_executions: int
     failed_executions: int

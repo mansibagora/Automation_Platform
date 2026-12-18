@@ -104,13 +104,13 @@ export const Users: React.FC = () => {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-slate-800 pb-5">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-slate-200 pb-5">
         <div>
-          <h2 className="text-xl font-bold text-white tracking-tight flex items-center gap-2">
-            <UsersIcon className="text-indigo-400" size={22} />
+          <h2 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+            <UsersIcon className="text-indigo-600" size={22} />
             User Management
           </h2>
-          <p className="text-xs text-slate-400 mt-1">
+          <p className="text-xs text-slate-500 mt-1">
             Create portal accounts, assign roles/privileges, and manage temporary passwords.
           </p>
         </div>
@@ -125,16 +125,16 @@ export const Users: React.FC = () => {
       </div>
 
       {error && (
-        <div className="p-3 rounded-lg bg-rose-950/60 border border-rose-800/70 text-rose-200 text-xs flex items-center gap-2">
-          <AlertCircle size={15} className="text-rose-400 shrink-0" />
+        <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+          <AlertCircle size={15} className="text-rose-500 shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
-      <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-x-auto">
+      <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-sm">
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="border-b border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-400 bg-slate-950/50">
+            <tr className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500 bg-slate-50">
               <th className="py-3 px-4">Name</th>
               <th className="py-3 px-4">Email / Username</th>
               <th className="py-3 px-4">Role</th>
@@ -143,26 +143,26 @@ export const Users: React.FC = () => {
               <th className="py-3 px-4 text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-800/70 text-xs">
+          <tbody className="divide-y divide-slate-200 text-xs">
             {loading ? (
               <tr>
-                <td colSpan={6} className="py-8 text-center text-slate-400">
+                <td colSpan={6} className="py-8 text-center text-slate-500">
                   Loading users...
                 </td>
               </tr>
             ) : (
               users.map((u) => (
-                <tr key={u.username} className="hover:bg-slate-800/30">
-                  <td className="py-3 px-4 font-medium text-white">{u.name}</td>
-                  <td className="py-3 px-4 font-mono text-slate-300">{u.email || u.username}</td>
+                <tr key={u.username} className="hover:bg-slate-50">
+                  <td className="py-3 px-4 font-medium text-slate-900">{u.name}</td>
+                  <td className="py-3 px-4 font-mono text-slate-600">{u.email || u.username}</td>
                   <td className="py-3 px-4">
                     <span
                       className={`px-2 py-0.5 rounded-full text-[11px] font-semibold uppercase ${
                         u.role === 'admin'
-                          ? 'bg-rose-950 text-rose-300 border border-rose-700/50'
+                          ? 'bg-rose-50 text-rose-700 border border-rose-200'
                           : u.role === 'approver'
-                          ? 'bg-emerald-950 text-emerald-300 border border-emerald-700/50'
-                          : 'bg-indigo-950 text-indigo-300 border border-indigo-700/50'
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
                       }`}
                     >
                       {u.role}
@@ -172,31 +172,31 @@ export const Users: React.FC = () => {
                     <span
                       className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
                         u.is_active !== false
-                          ? 'bg-emerald-950/60 text-emerald-400'
-                          : 'bg-slate-800 text-slate-400'
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-slate-100 text-slate-500 border border-slate-200'
                       }`}
                     >
                       {u.is_active !== false ? 'Active' : 'Disabled'}
                     </span>
                   </td>
-                  <td className="py-3 px-4 text-slate-300">
+                  <td className="py-3 px-4 text-slate-600">
                     {u.must_change_password ? (
-                      <span className="text-amber-400 font-medium">Temp Password Pending</span>
+                      <span className="text-amber-700 font-medium">Temp Password Pending</span>
                     ) : (
-                      <span className="text-slate-400">Configured</span>
+                      <span className="text-slate-500">Configured</span>
                     )}
                   </td>
                   <td className="py-3 px-4 text-right space-x-2">
                     <button
                       onClick={() => openEdit(u)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
                     >
                       <Edit2 size={12} /> Edit
                     </button>
                     {currentUser?.username !== u.username && (
                       <button
                         onClick={() => handleDeleteUser(u.username)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 border border-rose-800/50 transition-colors"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors"
                       >
                         <Trash2 size={12} /> Delete
                       </button>
@@ -211,43 +211,43 @@ export const Users: React.FC = () => {
 
       {/* Add User Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl shadow-xl p-6 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white">Create New User</h3>
-              <button onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-white">
+              <h3 className="text-base font-bold text-slate-900">Create New User</h3>
+              <button onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-slate-700">
                 <X size={18} />
               </button>
             </div>
             <form onSubmit={handleCreateUser} className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Full Name</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Full Name</label>
                 <input
                   type="text"
                   required
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="Jane Doe"
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Email Address</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Email Address</label>
                 <input
                   type="email"
                   required
                   value={newEmail}
                   onChange={(e) => setNewEmail(e.target.value)}
                   placeholder="jane.doe@matthey.com"
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Role / Privilege</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Role / Privilege</label>
                 <select
                   value={newRole}
                   onChange={(e) => setNewRole(e.target.value as 'requester' | 'approver' | 'admin')}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 >
                   <option value="requester">Requester (Submit automation requests)</option>
                   <option value="approver">Approver (Approve/reject & dispatch workflows)</option>
@@ -255,7 +255,7 @@ export const Users: React.FC = () => {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">
+                <label className="block text-xs font-medium text-slate-700 mb-1">
                   Temporary Password (min 8 chars, forced change on first login)
                 </label>
                 <input
@@ -264,14 +264,14 @@ export const Users: React.FC = () => {
                   minLength={8}
                   value={newTempPassword}
                   onChange={(e) => setNewTempPassword(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setShowAddModal(false)}
-                  className="px-3 py-2 rounded-lg text-xs text-slate-300 hover:bg-slate-800"
+                  className="px-3 py-2 rounded-lg text-xs text-slate-600 hover:bg-slate-100"
                 >
                   Cancel
                 </button>
@@ -289,31 +289,31 @@ export const Users: React.FC = () => {
 
       {/* Edit User Modal */}
       {editingUser && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl shadow-xl p-6 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white">Edit User: {editingUser.email || editingUser.username}</h3>
-              <button onClick={() => setEditingUser(null)} className="text-slate-400 hover:text-white">
+              <h3 className="text-base font-bold text-slate-900">Edit User: {editingUser.email || editingUser.username}</h3>
+              <button onClick={() => setEditingUser(null)} className="text-slate-400 hover:text-slate-700">
                 <X size={18} />
               </button>
             </div>
             <form onSubmit={handleUpdateUser} className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Full Name</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Full Name</label>
                 <input
                   type="text"
                   required
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Role / Privilege</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Role / Privilege</label>
                 <select
                   value={editRole}
                   onChange={(e) => setEditRole(e.target.value as 'requester' | 'approver' | 'admin')}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 >
                   <option value="requester">Requester</option>
                   <option value="approver">Approver</option>
@@ -327,12 +327,12 @@ export const Users: React.FC = () => {
                   checked={editActive}
                   onChange={(e) => setEditActive(e.target.checked)}
                 />
-                <label htmlFor="edit-active" className="text-xs text-slate-300">
+                <label htmlFor="edit-active" className="text-xs text-slate-700">
                   Account Active
                 </label>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1 flex items-center gap-1">
+                <label className="block text-xs font-medium text-slate-700 mb-1 flex items-center gap-1">
                   <KeyRound size={12} /> Reset Temporary Password (optional, min 8 chars)
                 </label>
                 <input
@@ -341,14 +341,14 @@ export const Users: React.FC = () => {
                   value={resetPassword}
                   onChange={(e) => setResetPassword(e.target.value)}
                   placeholder="Leave blank to keep current password"
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setEditingUser(null)}
-                  className="px-3 py-2 rounded-lg text-xs text-slate-300 hover:bg-slate-800"
+                  className="px-3 py-2 rounded-lg text-xs text-slate-600 hover:bg-slate-100"
                 >
                   Cancel
                 </button>
