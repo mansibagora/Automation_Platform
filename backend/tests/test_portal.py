@@ -371,6 +371,17 @@ async def test_real_github_dispatch_and_sync_with_mock_transport(client, monkeyp
                 "expires_at": "2099-01-01T01:00:00Z",
             })
 
+        if request.method == "GET" and url.startswith("https://pipelines.actions.githubusercontent.com/logs/555666"):
+            assert "Authorization" not in request.headers
+            return httpx.Response(
+                200,
+                text=(
+                    "\ufeff2099-01-01T00:00:01Z ##[group]Run Execute playbook\n"
+                    "2099-01-01T00:00:02Z \x1b[36;1mansible-playbook start_hana.yml -e sid=HDB\x1b[0m\n"
+                    "2099-01-01T00:00:05Z PLAY RECAP: ok=3 changed=1 failed=0\n"
+                ),
+            )
+
         assert auth_header == f"Bearer {installation_token}"
 
         if request.method == "POST" and url.endswith("/dispatches"):
@@ -394,12 +405,18 @@ async def test_real_github_dispatch_and_sync_with_mock_transport(client, monkeyp
         if request.method == "GET" and url.endswith("/actions/runs/987654321/jobs"):
             return httpx.Response(200, json={
                 "jobs": [{
+                    "id": 555666,
                     "name": "run-ansible",
                     "status": "completed",
                     "conclusion": "success",
-                    "steps": [{"name": "Execute playbook", "conclusion": "success"}],
+                    "steps": [{"number": 1, "name": "Execute playbook", "status": "completed", "conclusion": "success"}],
                 }]
             })
+        if request.method == "GET" and url.endswith("/actions/jobs/555666/logs"):
+            return httpx.Response(
+                302,
+                headers={"Location": "https://pipelines.actions.githubusercontent.com/logs/555666?sig=test"},
+            )
         return httpx.Response(404, json={"message": "Not found"})
 
     transport = httpx.MockTransport(handler)
@@ -453,6 +470,12 @@ async def test_real_github_dispatch_and_sync_with_mock_transport(client, monkeyp
     updated = [e for e in execs_after.json() if e["id"] == exec_id][0]
     assert updated["status"] == "COMPLETED"
     assert "run-ansible: completed (success)" in updated["log_summary"]
+    assert "Step 1: 'Execute playbook' -> success" in updated["log_summary"]
+    assert "--- Step Logs: run-ansible ---" in updated["log_summary"]
+    assert "ansible-playbook start_hana.yml -e sid=HDB" in updated["log_summary"]
+    assert "PLAY RECAP: ok=3 changed=1 failed=0" in updated["log_summary"]
+    assert "\x1b[" not in updated["log_summary"]
+    assert updated["execution_logs"] == updated["log_summary"]
 
 
 @pytest.mark.anyio

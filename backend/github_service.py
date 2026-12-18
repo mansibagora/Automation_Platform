@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -162,6 +163,42 @@ async def _find_dispatched_run(
     return None, None
 
 
+_ANSI_ESCAPE_RE = re.compile(r"\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
+_MAX_JOB_LOG_CHARS = 60000
+
+
+def _clean_job_log(raw_log: str, max_chars: int = _MAX_JOB_LOG_CHARS) -> str:
+    """Strip BOM/ANSI escape codes, normalize newlines, and cap log size."""
+    cleaned = raw_log.lstrip("\ufeff").replace("\r\n", "\n")
+    cleaned = _ANSI_ESCAPE_RE.sub("", cleaned).strip()
+    if len(cleaned) > max_chars:
+        cleaned = "[... earlier log lines truncated ...]\n" + cleaned[-max_chars:]
+    return cleaned
+
+
+async def _fetch_job_logs(
+    client: httpx.AsyncClient,
+    token: str,
+    target_repo: str,
+    job_id: int | str,
+) -> tuple[Optional[str], Optional[str]]:
+    """Fetch plain-text step-by-step logs for a single GitHub Actions job."""
+    job_logs_url = (
+        f"{settings.resolved_github_api_base}/repos/{target_repo}/actions/jobs/{job_id}/logs"
+    )
+    try:
+        resp = await client.get(
+            job_logs_url,
+            headers=_github_headers(token),
+            follow_redirects=True,
+        )
+        if resp.status_code == 200:
+            return _clean_job_log(resp.text), None
+        return None, f"HTTP {resp.status_code}"
+    except Exception as exc:
+        return None, str(exc)
+
+
 async def _fetch_run_log_summary(
     client: httpx.AsyncClient,
     token: str,
@@ -191,10 +228,31 @@ async def _fetch_run_log_summary(
                     j_concl = job.get("conclusion") or "pending"
                     lines.append(f"- {j_name}: {j_status} ({j_concl})")
                     for step in job.get("steps", []):
-                        if step.get("conclusion") not in (None, "success", "skipped"):
-                            lines.append(
-                                f"  * Step '{step.get('name')}' -> {step.get('conclusion')}"
-                            )
+                        step_num = step.get("number")
+                        step_prefix = f"Step {step_num}: " if step_num is not None else "Step "
+                        step_state = step.get("conclusion") or step.get("status") or "pending"
+                        lines.append(
+                            f"  * {step_prefix}'{step.get('name')}' -> {step_state}"
+                        )
+
+                for job in jobs:
+                    job_id = job.get("id")
+                    if job_id is None:
+                        continue
+                    j_name = job.get("name", "job")
+                    j_status = job.get("status", "unknown")
+                    job_log, err = await _fetch_job_logs(client, token, target_repo, job_id)
+                    if job_log:
+                        lines.append(f"\n--- Step Logs: {j_name} ---")
+                        lines.append(job_log)
+                    elif err == "HTTP 404" and j_status in ("queued", "in_progress"):
+                        lines.append(
+                            f"\n--- Step Logs: {j_name} ---\n(Step logs will be available once the job completes.)"
+                        )
+                    elif err:
+                        lines.append(
+                            f"\n--- Step Logs: {j_name} ---\n(Could not fetch step logs: {err})"
+                        )
     except Exception as exc:
         lines.append(f"(Could not fetch job details: {exc})")
 
